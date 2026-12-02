@@ -4,7 +4,9 @@ Projet : Trading Intelligent - Variante B01 (QQQ / Nasdaq-100)
 """
 
 import os
+import json
 import warnings
+from datetime import datetime
 import numpy as np
 import pandas as pd
 import yfinance as yf
@@ -272,6 +274,60 @@ def plot_all(df: pd.DataFrame):
     print(f"[OK]   Graphique D02 sauvegarde : {out_path}")
 
 
+# ─── AUDIT AUTOMATIQUE A CHAQUE INGESTION ────────────────────────────────────
+
+AUDIT_LOG_PATH = os.path.join(PROCESSED_DIR, "audit_history.json")
+
+
+def save_audit_record(audit_reports: dict, source: str = "yfinance_or_snapshot") -> str:
+    """
+    Enregistre systematiquement un rapport d'audit horodate dans
+    data/processed/audit_history.json a chaque ingestion de nouvelles donnees,
+    meme lorsque le dataset est propre.
+    """
+    entry = {
+        "timestamp": datetime.now().isoformat(timespec="seconds"),
+        "source": source,
+        "tickers": audit_reports,
+    }
+    history = []
+    if os.path.exists(AUDIT_LOG_PATH):
+        try:
+            with open(AUDIT_LOG_PATH, "r", encoding="utf-8") as f:
+                history = json.load(f)
+        except Exception:
+            history = []
+    history.append(entry)
+    with open(AUDIT_LOG_PATH, "w", encoding="utf-8") as f:
+        json.dump(history, f, indent=2, ensure_ascii=False)
+    print(f"[OK]   Journal d'audit mis a jour : {AUDIT_LOG_PATH} ({len(history)} entree(s))")
+    return AUDIT_LOG_PATH
+
+
+def ingest_and_audit(qqq_df: pd.DataFrame = None, spy_df: pd.DataFrame = None,
+                     force_download: bool = False, source: str = "pipeline") -> tuple:
+    """
+    Point d'entree unique d'ingestion (pour le batch D02, Streamlit D07 et Paper Trading D08).
+    Garantit que TOUTE nouvelle donnee ingeree passe obligatoirement par :
+      1. audit_quality()  -> controle NaN, doublons, coherence OHLC, volumes, extremes
+      2. save_audit_record() -> tracabilite persistante horodatee (meme si donnees propres)
+      3. clean_data()     -> nettoyage conservateur sans fuite temporelle (ffill limit=1)
+    """
+    if qqq_df is None:
+        qqq_df = download_data("QQQ", force_download=force_download)
+    if spy_df is None:
+        spy_df = download_data("SPY", force_download=force_download)
+
+    rep_qqq = audit_quality(qqq_df, "QQQ")
+    rep_spy = audit_quality(spy_df, "SPY")
+
+    save_audit_record({"QQQ": rep_qqq, "SPY": rep_spy}, source=source)
+
+    qqq_clean = clean_data(qqq_df, "QQQ")
+    spy_clean = clean_data(spy_df, "SPY")
+    return qqq_clean, spy_clean, {"QQQ": rep_qqq, "SPY": rep_spy}
+
+
 # ─── PIPELINE PRINCIPAL ───────────────────────────────────────────────────────
 
 def run_pipeline(force_download: bool = False) -> pd.DataFrame:
@@ -283,14 +339,10 @@ def run_pipeline(force_download: bool = False) -> pd.DataFrame:
     print("  PIPELINE D02 -- DONNEES, AUDIT ET FEATURES")
     print("=" * 55)
 
-    qqq_raw = download_data("QQQ", force_download=force_download)
-    spy_raw = download_data("SPY", force_download=force_download)
-
-    audit_quality(qqq_raw, "QQQ")
-    audit_quality(spy_raw, "SPY")
-
-    qqq_clean = clean_data(qqq_raw, "QQQ")
-    spy_clean = clean_data(spy_raw, "SPY")
+    qqq_clean, spy_clean, _ = ingest_and_audit(
+        force_download=force_download,
+        source="yfinance_download" if force_download else "snapshot_local"
+    )
 
     df_features = build_features(qqq_clean, spy_clean)
 

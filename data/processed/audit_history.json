@@ -1,0 +1,42 @@
+[
+  {
+    "timestamp": "2026-12-01T22:23:24",
+    "source": "snapshot_local",
+    "tickers": {
+      "QQQ": {
+        "date_debut": "2018-01-02",
+        "date_fin": "2026-10-30",
+        "nb_seances": 2304,
+        "valeurs_manquantes": {
+          "Open": 0,
+          "High": 0,
+          "Low": 0,
+          "Close": 0,
+          "Volume": 0
+        },
+        "doublons": 0,
+        "incoherence_ohlc": 0,
+        "volumes_nuls": 0,
+        "rendements_extremes": 0,
+        "statut": "OK - PROPRES"
+      },
+      "SPY": {
+        "date_debut": "2018-01-02",
+        "date_fin": "2026-10-30",
+        "nb_seances": 2304,
+        "valeurs_manquantes": {
+          "Open": 0,
+          "High": 0,
+          "Low": 0,
+          "Close": 0,
+          "Volume": 0
+        },
+        "doublons": 0,
+        "incoherence_ohlc": 2279,
+        "volumes_nuls": 0,
+        "rendements_extremes": 0,
+        "statut": "ATTENTION - A VERIFIER"
+      }
+    }
+  }
+]

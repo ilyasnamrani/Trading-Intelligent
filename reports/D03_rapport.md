@@ -82,11 +82,13 @@ $$\text{BIC} = -2 \ln(\hat{L}) + k \ln(n)$$
 | **ARIMA(1, 0, 1)** | $(1, 0, 1)$ | 3362.86 | -6717.72 | -6697.09 | 5 |
 
 ### 4.3 Choix justifié du modèle ARIMA
-> **Justification formelle :**  
-> Les spécifications $\text{ARIMA}(1, 0, 0)$ et $\text{ARIMA}(0, 0, 1)$ obtiennent le score BIC le plus faible ($-6704{,}04$).  
-> Nous retenons le modèle autorégressif pur **$\text{ARIMA}(1, 0, 0)$** car il s'interprète directement comme un effet de momentum / retour à la moyenne à un jour :
-> $$r_t = c + \phi_1 r_{t-1} + \varepsilon_t$$
-> Tout ajout de retards supplémentaires ($p \ge 2, q \ge 2$) dégrade le BIC sans apporter de gain de vraisemblance significatif.
+> **Justification formelle (Égalité $\text{ARIMA}(1,0,0)$ vs $\text{ARIMA}(0,0,1)$) :**  
+> Les spécifications $\text{ARIMA}(1, 0, 0)$ et $\text{ARIMA}(0, 0, 1)$ obtiennent **exactement le même AIC ($-6719{,}51$) et le même BIC ($-6704{,}04$)**.  
+> * **Pourquoi cette égalité ?** Les deux modèles ont le même nombre de paramètres ($k = 3$ : constante, 1 coefficient de retard, variance du bruit) et, lorsque la corrélation à court terme est faible ($\approx 0{,}02$), un processus $\text{AR}(1)$ et un processus $\text{MA}(1)$ ajustent quasiment à l'identique la fonction d'autocorrélation au retard 1 ($\hat{L} = 3362{,}75$).  
+> * **Pourquoi retenir $\text{ARIMA}(1, 0, 0)$ ?**  
+>   1. **Observabilité directe :** $\text{AR}(1)$ ($r_t = c + \phi_1 r_{t-1} + \varepsilon_t$) relie directement le rendement d'aujourd'hui au **rendement réel observable de la veille** $r_{t-1}$ (effet momentum / retour à la moyenne), alors que $\text{MA}(1)$ dépend d'un résidu passé non observable $\varepsilon_{t-1}$ reconstruit récursivement.  
+>   2. **Cohérence avec l'étape SARIMAX :** L'ajout de la variable exogène $r_{SPY, t-1}$ se fait naturellement dans un cadre autorégressif observable.  
+> Tout ajout de retards supplémentaires ($p \ge 2, q \ge 2$) dégrade le BIC sans gain de vraisemblance significatif.
 
 ---
 
@@ -95,27 +97,32 @@ $$\text{BIC} = -2 \ln(\hat{L}) + k \ln(n)$$
 Le cahier des charges stipule expressément :
 > *« Ne pas forcer une composante saisonnière lorsque les diagnostics ne la soutiennent pas. Un modèle plus complexe peut être rejeté si sa valeur ajoutée hors échantillon est insuffisante. »*
 
-### 5.1 Test d'une composante hebdomadaire ($s = 5$)
-Un modèle saisonnier multiplicate $\text{SARIMA}(1, 0, 0) \times (1, 0, 1)_5$ a été estimé pour tester si un effet jour de la semaine récurrent affectait les rendements de QQQ.
+### 5.1 Pourquoi tester la saisonnalité à $s = 5$ séances (et vérification à $s = 21$) ?
+En données boursières **journalières** (jours ouvrables uniquement, du lundi au vendredi), **une semaine de bourse compte exactement $s = 5$ séances**. Tester $s = 5$ permet de vérifier l'existence d'un « effet jour de la semaine » (*Day-of-the-Week effect*, ex. effet lundi/vendredi). Nous avons également vérifié l'horizon mensuel ($s = 21$ séances) et conduit une ANOVA par jour de la semaine :
 
-| Modèle | Nombre de paramètres | Log-Vraisemblance | BIC | Décision |
-| :--- | :---: | :---: | :---: | :---: |
-| **ARIMA(1, 0, 0)** | 3 | 3362.75 | **-6704.04** | **Modèle Conservé** |
-| **SARIMA(1, 0, 0)x(1, 0, 1)₅** | 5 | 3362.88 | -6695.07 | **REJETÉ** |
+| Modèle / Test | Période $s$ | Log-Vraisemblance | AIC | BIC | Décision |
+| :--- | :---: | :---: | :---: | :---: | :---: |
+| **ARIMA(1, 0, 0)** | — | 3362.75 | -6719.51 | **-6704.04** | **Modèle Conservé** |
+| **SARIMA(1, 0, 0)×(1, 0, 1)₅** | $s = 5$ (hebdo) | 3362.88 | -6720.86 | -6695.07 | **REJETÉ** (+8.97 BIC) |
+| **SARIMA(1, 0, 0)×(1, 0, 1)₂₁** | $s = 21$ (mensuel) | — | -6715.78 | -6689.99 | **REJETÉ** (+14.05 BIC) |
+
+* **Preuve complémentaire (ANOVA par jour de la semaine sur Train) :** Statistique $F = 1{,}4542$, **$p\text{-value} = 0{,}2139 > 0{,}05$**. Il n'existe aucune différence statistiquement significative entre les rendements moyens du lundi au vendredi.
 
 ### 5.2 Justification scientifique du rejet de SARIMA
-1. **Pénalité BIC défavorable :** Le BIC de SARIMA ($-6695{,}07$) est nettement supérieur à celui d'ARIMA ($-6704{,}04$). Le gain marginal de log-vraisemblance ($+0{,}13$) est dérisoire face au coût d'estimation de 2 paramètres saisonniers supplémentaires.
-2. **Efficience informationnelle :** Sur un actif liquide et mondial comme le Nasdaq-100, les anomalies de calendrier hebdomadaire (effet lundi/vendredi) sont rapidement arbitrées par les acteurs algorithmiques et ne constituent pas un pattern prévisible stable.
-3. **Conclusion :** Conformément aux consignes du cours, **le modèle SARIMA est formellement rejeté** pour éviter l'introduction de bruit inutile.
+1. **Pénalité BIC défavorable :** Que ce soit à $s = 5$ ($-6695{,}07$) ou à $s = 21$ ($-6689{,}99$), le BIC se dégrade nettement par rapport à $\text{ARIMA}(1, 0, 0)$ ($-6704{,}04$).
+2. **Absence réelle de saisonnalité (Efficience informationnelle) :** Confirmée par l'ANOVA ($p = 0{,}214$) : sur un ETF ultra-liquide comme le Nasdaq-100, les anomalies calendaires fixes sont immédiatement arbitrées.
+3. **Conclusion :** **Il n'y a pas de saisonnalité exploitable** sur les rendements journaliers de QQQ ; la composante saisonnière est formellement rejetée.
 
 ---
 
 ## 6. Étape 4 — Modèle SARIMAX avec Variable Exogène (Variante B01)
 
-### 6.1 Fondement économique
+### 6.1 Fondement économique et paramètres saisonniers retenus
 La variante **B01** pose la question de l'anticipation du comportement d'un actif technologique volatil. QQQ ne fluctue pas de manière isolée : il est fortement corrélé au marché actions américain large représenté par le **S&P 500 (SPY)**.
 
-Le modèle SARIMAX intègre le rendement d'hier du S&P 500 (`r_spy_lag1`) comme régresseur exogène :
+> **Précision sur les paramètres saisonniers de SARIMAX :**  
+> La composante saisonnière ayant été **rejetée à l'Étape 3**, les paramètres saisonniers de notre modèle SARIMAX sont nuls : **$(P, D, Q)_s = (0, 0, 0)_0$**. Le modèle estimé est donc formellement un **$\text{SARIMAX}(1, 0, 0) \times (0, 0, 0)_0$** (équivalent à un **$\text{ARIMAX}(1, 0, 0)$**) conditionné par le rendement retardé de SPY (`r_spy_lag1`).
+
 $$r_{QQQ, t} = c + \phi_1 r_{QQQ, t-1} + \beta \cdot r_{SPY, t-1} + \varepsilon_t$$
 
 *Notons que la variable $r_{SPY, t-1}$ est strictement disponible à la clôture de la séance $t-1$, garantissant l'absence de fuite d'information.*
