@@ -490,17 +490,27 @@ def run_d05_pipeline():
     print(f"      Graphique genere : {fig_path}")
     print(f"      >>> CHAMPION OFFICIEL (Validation) : {champion_name}")
 
-    print(f"\n[4/4] Sauvegarde des predictions pour le Livrable D06...")
-    pred_export = pd.DataFrame(index=splits["idx_test"])
-    pred_export["r_actual"] = splits["r_test"]
-    pred_export["target_direction"] = splits["y_test"]
+    print(f"\n[4/4] Sauvegarde des predictions (Val + Test) pour le Livrable D06...")
+    val_export = pd.DataFrame(index=splits["idx_val"])
+    val_export["split"] = "val"
+    val_export["r_actual"] = splits["r_val"]
+    val_export["target_direction"] = splits["y_val"]
     for name in eval_cache.keys():
-        pred_export[f"pred_{name}"] = eval_cache[name]["test"]["y_pred"]
-        pred_export[f"prob_{name}"] = eval_cache[name]["test"]["y_prob"]
+        val_export[f"pred_{name}"] = eval_cache[name]["val"]["y_pred"]
+        val_export[f"prob_{name}"] = eval_cache[name]["val"]["y_prob"]
 
+    test_export = pd.DataFrame(index=splits["idx_test"])
+    test_export["split"] = "test"
+    test_export["r_actual"] = splits["r_test"]
+    test_export["target_direction"] = splits["y_test"]
+    for name in eval_cache.keys():
+        test_export[f"pred_{name}"] = eval_cache[name]["test"]["y_pred"]
+        test_export[f"prob_{name}"] = eval_cache[name]["test"]["y_prob"]
+
+    pred_export = pd.concat([val_export, test_export])
     out_preds = os.path.join("data", "processed", "ml_predictions.csv")
     pred_export.to_csv(out_preds)
-    print(f"      Fichier sauvegarde : {out_preds}")
+    print(f"      Fichier sauvegarde : {out_preds} ({len(pred_export)} seances : Val + Test)")
 
     print(f"\n{'='*72}")
     print("  D05 TERMINE — Benchmark ML + PyTorch DL pret pour D06.")

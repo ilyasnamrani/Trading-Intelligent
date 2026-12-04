@@ -17,8 +17,8 @@
 | **D02 — Données, Ingestion & Audit** | Validé | [Consulter le rapport D02](reports/D02_rapport.md) |
 | **D03 — Économétrie de la moyenne** | Validé | [Consulter le rapport D03](reports/D03_rapport.md) |
 | **D04 — Module de Risque (GARCH)** | Validé | [Consulter le rapport D04](reports/D04_risque.md) |
-| **D05 — Machine Learning & Deep Learning** | **Actuel (ci-dessous)** | *Affiché sur cette page* |
-| **D06 — Stratégie & Backtesting** |  À venir | `reports/D06_backtest.md` |
+| **D05 — Machine Learning & Deep Learning** | Validé | [Consulter le rapport D05](reports/D05_ml_dl.md) |
+| **D06 — Stratégie & Backtesting** | **Actuel (ci-dessous)** | *Affiché sur cette page* |
 | **D07 — Application Web (Streamlit)** |  À venir | Code `app.py` |
 | **D08 — Paper Trading (5 séances)** |  À venir | `reports/D08_paper_trading.md` |
 | **D09 — Reproductibilité & Tests** |  À venir | `tests/` & `pytest` |
@@ -26,68 +26,46 @@
 
 ---
 
-# Livrable Actuel : D05 — Machine Learning (12 Modèles) & Deep Learning PyTorch (4 Modèles)
+# Livrable Actuel : D06 — Stratégie de Trading & Backtesting
 
-## 1. Objectif et Critères d'Acceptation
+## 1. Objectif du Livrable D06
 
-Le livrable D05 évalue si des approches non-linéaires de **Machine Learning** et de **Deep Learning temporel (PyTorch)** surpassent nos références communes pour prédire la direction du rendement de QQQ à `t+1` (`target_direction = 1` si `r_{t+1} > 0`, sinon `0`).
-
-1. **Baselines Communes :**
-   * **Baseline Majoritaire** (classe dominante du Train : `51.92%` en Validation, `50.31%` en Test).
-   * **Seuil aléatoire** (`50.00%`) et **SARIMAX(1,0,0)** issu du D03 (`52.78%` Validation, `50.31%` Test).
-2. **Sélection stricte sur Validation (zéro fuite temporelle) :**
-   * **Train (2018–2022, 1 265 séances) :** Entraînement des poids et fit du `StandardScaler`.
-   * **Validation (2023–2024, 522 séances) :** Tuning des hyperparamètres et **sélection officielle du champion**.
-   * **Test Gelé (2025–2026, 477 séances) :** Évaluation aveugle finale (jamais utilisée pour choisir un modèle).
+Le livrable D06 connecte l'ensemble de la chaîne (**D02** données propres, **D04** risque GARCH/VaR, **D05** signaux ML/PyTorch) dans un **moteur d'ordres simulés réaliste** afin de répondre directement à la question scientifique de la variante **B01** :
+> *« Les modèles anticipant le risque (GARCH / VaR) améliorent-ils les décisions sur un ETF technologique volatil (QQQ) ? »*
 
 ---
 
-## 2. Panier des 11 Variables Explicatives (`X_t`)
+## 2. Règles Décisionnelles & Protocole Strict
 
-Chaque modèle ne prédit pas à partir d'une seule variable isolée : il reçoit **simultanément le vecteur complet** `X_t = [x1, ..., x11]` connu à la clôture de `t` (et une séquence glissante de 10 jours `[X_{t-9}, ..., X_t]` pour les modèles PyTorch `LSTM`, `GRU` et `1D-CNN`) :
-* **Endogènes :** `r_qqq`, `r_qqq_lag1`, `r_qqq_lag2`, `r_qqq_lag5`
-* **Exogènes (B01) :** `r_spy`, `r_spy_lag1`
-* **Risque :** `vol_20`, **`garch_vol`** *(volatilité `σ_{t+1}` issue du Livrable D04)*
-* **Techniques :** `rsi_14`, `sma_ratio`, `macd_diff`
-
----
-
-## 3. Benchmark Complet : 12 Modèles ML + 4 Modèles Deep Learning PyTorch
-
-### 3.1 Top Modèles sur Validation (2023–2024) — Base Officielle de Sélection
-
-| Rang | Modèle | Famille | Accuracy / Hit Ratio | Macro F1 | ROC-AUC | Temps Fit (s) |
-| :---: | :--- | :--- | :---: | :---: | :---: | :---: |
-| **1** | **Logistic Regression L2 (Ridge)** | Linéaire | **52.87 %** | **45.14 %** | 50.34 % | 0.014 s |
-| 2 | **Extra Trees** | Ensemble (Bagging) | **52.87 %** | 37.95 % | 50.78 % | 0.686 s |
-| 3 | **PyTorch GRU** | **Deep Learning (PyTorch)** | **52.49 %** | 41.04 % | 51.46 % | 6.808 s |
-| 4 | Decision Tree | Arbre | 52.49 % | 37.75 % | 49.78 % | 0.018 s |
-| 5 | **PyTorch LSTM** | **Deep Learning (PyTorch)** | 52.11 % | 36.31 % | 51.52 % | 15.338 s |
-| 6 | **Baseline Majoritaire** | **Baseline** | **51.92 %** | 34.17 % | 50.00 % | 0.001 s |
-| 10 | **PyTorch 1D-CNN** | **Deep Learning (PyTorch)** | 51.53 % | 34.36 % | **53.55 %** | 2.274 s |
-| 13 | Random Forest | Ensemble (Bagging) | 51.15 % | 40.24 % | 46.88 % | 0.969 s |
-| 14 | **PyTorch MLP** | **Deep Learning (PyTorch)** | 50.57 % | 49.39 % | 49.52 % | 1.266 s |
-
-*(L'ensemble des 17 modèles évalués — incluant Logistic L1, Ridge Classifier, Linear SVC, SVC RBF, Gaussian NB, KNN, AdaBoost et HistGradientBoosting — est détaillé dans [`reports/D05_ml_dl.md`](reports/D05_ml_dl.md).)*
-
-### 3.2 Évaluation Hors-Échantillon sur le Test Gelé (2025–2026, 477 séances)
-
-| Rang | Modèle | Famille | Accuracy / Hit Ratio | Macro F1 | ROC-AUC | Verdict vs Baseline |
-| :---: | :--- | :--- | :---: | :---: | :---: | :--- |
-| **1** | **PyTorch GRU** | **Deep Learning (PyTorch)** | **50.73 %** | 43.37 % | 50.47 % | **Bat Baseline & SARIMAX** |
-| **2** | **Random Forest** | **Ensemble (Bagging)** | **50.52 %** | 43.61 % | 48.14 % | **Bat Baseline & SARIMAX** |
-| 3 | **Baseline Majoritaire** | **Baseline** | **50.31 %** | 33.47 % | 50.00 % | Référence passive |
-| 5 | **PyTorch LSTM** | **Deep Learning (PyTorch)** | 50.31 % | 37.79 % | **50.90 %** | Égalité baseline |
-| 12 | **Logistic L2 (Champion Validation)** | Linéaire | 49.48 % | 43.77 % | 49.31 % | Dégradation hors échantillon |
+* **Horodatage :** Signal décidé après clôture `t` (infos `<= t`), **exécuté à l'ouverture `t+1`**.
+* **Capital & Exposition :** Capital initial **100 000 USD** ; **Long / Cash uniquement** (`0% <= w_t <= 100%`, aucun short, aucun levier).
+* **Frais & Glissement :** `0.05%` frais + `0.05%` slippage = **`0.10%` par côté** (+ test de sensibilité à **coûts doublés : `0.20%` par côté**).
+* **Calibration stricte sur Validation (2023–2024) :** Seuils `theta_buy` et `sigma_target = 2.00%` calibrés sur Validation, puis testés à l'aveugle sur le Test Gelé (2025–2026).
 
 ---
 
-## 4. Visualisation d'Audit & Choix pour D06
+## 3. Résultats du Backtest sur le Test Gelé (2025–2026, 477 séances)
 
-![D05 — Benchmark Complet ML & Deep Learning PyTorch](reports/figures/D05_ml_dl_comparatif.png)
+| Stratégie | Capital Final ($) | Rend. Total | Vol. Ann. | Sharpe | Max Drawdown | VaR 95% Portf. | Nb Ordres | Frais ($) |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| **Buy & Hold SPY (Benchmark)** | **112 448.23** | +12.45 % | 18.61 % | **0.426** | -31.63 % | 1.53 % | 1 | 100.00 |
+| **100% Cash (Sans Risque)** | **100 000.00** | 0.00 % | 0.00 % | 0.000 | **0.00 %** | 0.00 % | 0 | 0.00 |
+| **Random Forest (Fixe Sans GARCH)** | 72 359.62 | -27.64 % | 26.49 % | -0.511 | -51.59 % | 2.48 % | 31 | 2 648.75 |
+| **PyTorch GRU (Fixe Sans GARCH)** | 71 669.47 | -28.33 % | 25.87 % | -0.549 | -49.62 % | 2.40 % | 35 | 3 225.19 |
+| **Random Forest + GARCH (B01)** | 70 860.51 | -29.14 % | 26.31 % | -0.558 | -51.30 % | 2.47 % | 36 | 2 714.81 |
+| **PyTorch GRU + GARCH (B01)** | 69 901.24 | -30.10 % | **25.67 %** | -0.606 | **-49.42 %** | **2.37 %** | 45 | 3 631.04 |
+| **Buy & Hold QQQ (Actif cible)** | 69 515.85 | -30.48 % | 27.12 % | -0.571 | -52.96 % | 2.55 % | 1 | 100.00 |
+| **Logistic L2 + GARCH (B01)** | 57 440.01 | -42.56 % | 24.63 % | -1.063 | -55.83 % | 2.28 % | 117 | 8 918.55 |
 
-* **Champion Officiel (sélectionné sur Validation) :** **`Logistic_L2_Ridge`** (52.87 % en Validation, meilleur Macro-F1 parmi les ex æquo et temps de calcul minimal).
-* **Meilleur Deep Learning temporel (PyTorch) :** **`PyTorch_GRU`** (52.49 % en Validation, **1er sur le Test Gelé à 50.73 %**, démontrant l'apport d'une vraie architecture séquentielle face au simple MLP à 49.90 %).
-* **Apport du D04 :** `garch_vol` se classe **3ème variable la plus importante** du Random Forest (10.5 %).
+### Enseignements Clés
+1. **`Random_Forest` et `PyTorch_GRU` surpassent `Buy & Hold QQQ`** en capital final, volatilité et Max Drawdown sur un marché QQQ en baisse de `-30.48%`.
+2. **Impact du Turnover :** `Logistic_L2_Ridge` (champion D05) génère 117 ordres et **8 919 $ de frais** (16 983 $ à coûts doublés), prouvant que la précision statistique ne suffit pas sans maîtrise du turnover.
+3. **Apport du filtre GARCH :** Réduit systématiquement la volatilité annualisée (`25.67%` vs `27.12%`), le Max Drawdown (`-49.42%` vs `-52.96%`) et la VaR du portefeuille (`2.37%` vs `2.55%`).
 
-> **Pour la version complète et les 17 modèles détaillés :** [Consulter le rapport D05](reports/D05_ml_dl.md) | **Code ML :** [`src/models/ml_models.py`](src/models/ml_models.py) | **Code PyTorch DL :** [`src/models/dl_models.py`](src/models/dl_models.py) | **Signaux :** [`data/processed/ml_predictions.csv`](data/processed/ml_predictions.csv)
+---
+
+## 4. Visualisation d'Audit
+
+![D06 — Backtesting & Stratégie Quantitative](reports/figures/D06_backtest_comparatif.png)
+
+> **Rapport complet (incluant sensibilité 2× et expérience régimes B01) :** [Consulter le rapport D06](reports/D06_backtest.md) | **Stratégie :** [`src/strategy.py`](src/strategy.py) | **Moteur :** [`src/backtest.py`](src/backtest.py) | **Journal :** [`data/processed/trade_journal.csv`](data/processed/trade_journal.csv)

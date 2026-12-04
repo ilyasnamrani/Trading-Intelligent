@@ -1,0 +1,897 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[utf8]{inputenc}
+\usepackage[french]{babel}
+\usepackage[T1]{fontenc}
+\usepackage{geometry}
+\geometry{top=2.5cm, bottom=2.5cm, left=2.3cm, right=2.3cm}
+
+\usepackage{graphicx}
+\usepackage{amsmath, amssymb, amsfonts}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{array}
+\usepackage{hyperref}
+\usepackage{xcolor}
+\usepackage{tcolorbox}
+\usepackage{fancyhdr}
+\usepackage{tikz}
+\usetikzlibrary{shapes, arrows.meta, positioning, calc, backgrounds}
+\usepackage{listings}
+\usepackage{enumitem}
+\usepackage{subcaption}
+\usepackage{multirow}
+
+\definecolor{codegreen}{rgb}{0,0.6,0}
+\definecolor{codegray}{rgb}{0.5,0.5,0.5}
+\definecolor{codepurple}{rgb}{0.58,0,0.82}
+\definecolor{backcolour}{rgb}{0.97,0.97,0.97}
+
+\lstdefinestyle{mystyle}{
+    backgroundcolor=\color{backcolour},   
+    commentstyle=\color{codegreen},
+    keywordstyle=\color{magenta},
+    numberstyle=\tiny\color{codegray},
+    stringstyle=\color{codepurple},
+    basicstyle=\ttfamily\footnotesize,
+    breakatwhitespace=false,         
+    breaklines=true,                 
+    captionpos=b,                    
+    keepspaces=true,                 
+    numbers=left,                    
+    numbersep=5pt,                  
+    showspaces=false,                
+    showstringspaces=false,
+    showtabs=false,                  
+    tabsize=2
+}
+\lstset{style=mystyle}
+
+\hypersetup{
+    colorlinks=true,
+    linkcolor=blue!75!black,
+    citecolor=blue!75!black,
+    urlcolor=blue!75!black
+}
+
+\pagestyle{fancy}
+\fancyhf{}
+\rhead{\footnotesize Master Offshoring BIDM -- Rapport Technique Final Stage 1}
+\lhead{\footnotesize Multimodal Deep Learning Dissonance Detection}
+\rfoot{\footnotesize Page \thepage}
+
+\begin{document}
+
+% ==============================================================================
+% PAGE DE GARDE
+% ==============================================================================
+\begin{titlepage}
+    \centering
+    \vspace*{0.5cm}
+    {\large \textbf{ROYAUME DU MAROC}}\\[0.15cm]
+    {\large \textbf{UNIVERSITÉ MOHAMMED V DE RABAT}}\\[0.15cm]
+    {\large \textbf{FACULTÉ DES SCIENCES DE RABAT}}\\[0.15cm]
+    {\normalsize Département d'Informatique}\\[0.15cm]
+    {\normalsize Master Offshoring -- Business Intelligence \& Data Mining (BIDM)}\\[1.8cm]
+
+    \rule{\linewidth}{0.6mm}\\[0.4cm]
+    {\huge \bfseries Multimodal Deep Learning Based Dissonance Detection for Social Media Analysis using Kaggle \& Customer Dissatisfaction Monitoring}\\[0.3cm]
+    {\Large \bfseries Rapport d'Ingénierie, d'Étude Préparatoire et d'Architecture -- STAGE 1}\\[0.4cm]
+    \rule{\linewidth}{0.6mm}\\[2cm]
+
+    \begin{minipage}{0.48\textwidth}
+        \begin{flushleft} \large
+            \emph{Auteurs / Réalisateurs :}\\
+            \textbf{Ilyas NAMRANI}\\
+            \textbf{Youssef ATATTOU}\\
+            \vspace{0.2cm}
+            {\small Filière : Master Offshoring (BIDM)}\\
+            {\small Module : Data Mining \& BI}
+        \end{flushleft}
+    \end{minipage}
+    \hfill
+    \begin{minipage}{0.48\textwidth}
+        \begin{flushright} \large
+            \emph{Sous la supervision de :}\\
+            \textbf{Pr. M. BENKHALIFA}\\
+            \vspace{0.2cm}
+            {\small Professeur d'Enseignement Supérieur}\\
+            {\small Faculté des Sciences de Rabat}
+        \end{flushright}
+    \end{minipage}
+
+    \vfill
+    \begin{tcolorbox}[colback=blue!5,colframe=blue!40,arc=2mm,boxrule=0.5pt,center]
+        \centering \small
+        \textbf{Soumission Officielle :} Rapport d'étape préliminaire (Stage 1 -- Avant le 16 Décembre 2026)\\
+        Projet évalué pour 35--40\,\% de la note finale du module Data Mining.
+    \end{tcolorbox}
+    \vspace{0.5cm}
+    {\large Année Universitaire : 2026 -- 2027}\\[0.1cm]
+    {\small Rabat, Maroc}
+\end{titlepage}
+
+\newpage
+\pagenumbering{roman}
+
+% ==============================================================================
+% RÉSUMÉ EXÉCUTIF
+% ==============================================================================
+\section*{Résumé Exécutif / Abstract}
+\addcontentsline{toc}{section}{Résumé Exécutif}
+
+Le présent rapport constitue le livrable officiel du \textbf{Stage 1} du projet de fin d'études du module \textit{Data Mining} du Master Offshoring BIDM. Ce projet s'attaque à un défi central de l'intelligence artificielle contemporaine : la compréhension multimodale (Texte + Image) appliquée aux réseaux sociaux et à la détection de l'insatisfaction client masquée en e-commerce.
+
+Sur les plateformes numériques modernes, l'intention réelle d'un utilisateur émerge fréquemment du conflit entre le texte et l'image (sarcasme, ironie, mèmes haineux, fausses éloges). Un modèle unimodal (NLP seul ou Vision seule) échoue structurellement dans ces configurations. 
+
+Dans cette première phase de conception et d'ingénierie préliminaire, nous avons réalisé les contributions suivantes :
+\begin{enumerate}[leftmargin=*]
+    \item \textbf{Exploration et Diagnostic Approfondi (Section 3.1)} : Évaluation exhaustive sur Kaggle de deux jeux de données de référence : \textit{MVSA-Single} (4\,869 paires Twitter) et \textit{Facebook Hateful Memes} (9\,000 instances annotées). Nous avons vérifié l'intégrité intégrale des données (0 image manquante/corrompue), quantifié les doublons (dont les 1\,613 contre-exemples bénins intentionnels de Meta), et mis en lumière un déséquilibre de classes critique sur MVSA-Single (87.86\,\% de cas compatibles contre 12.14\,\% de cas non compatibles).
+    \item \textbf{Benchmark Théorique et Sélection Algorithmique (Section 2)} : Étude comparative rigoureuse de cinq familles d'architectures multimodales Vision-Langage (BERT+ResNet, VisualBERT, LXMERT, FLAVA, CLIP). Justification scientifique du choix de \textbf{CLIP (ViT-B/32)} comme architecture centrale d'expérimentation, complétée par \textbf{VisualBERT} et \textbf{LXMERT} comme modèles d'analyse comparative pour le Stage 2.
+    \item \textbf{Implémentation du Preprocessing et Feature Extraction (Section 3.2)} : Développement et exécution sur Kaggle du pipeline de tokenisation textuelle (préservant les emojis et la ponctuation expressive), transformation des tenseurs visuels ($224 \times 224 \times 3$), et extraction des embeddings projetés de 512 dimensions.
+    \item \textbf{Analyse Critique du Zero-Shot} : Démonstration mathématique, à partir des scores réels de similarité cosinus obtenus sur Kaggle, de l'inaptitude du Zero-Shot non supervisé à discriminer l'ironie émotionnelle et la haine sémantique, fournissant la justification rigoureuse du passage au Fine-Tuning supervisé au Stage 2.
+    \item \textbf{Application Industrielle Amazon Reviews 2023 (Section 5)} : Constitution, étiquetage manuel et split stratifié (175 Train, 38 Val, 37 Test) d'un jeu de 250 avis électroniques respectant les quotas stricts imposés par le sujet. Implémentation d'un classifieur décisionnel léger (\textit{Random Forest}) traduisant la logique métier à partir du rating et de la dissonance, validé par validation croisée 5-Fold, extrayant un taux de dissonance prédit ($SDR = 43.24\,\%$) et révélant que $26.00\,\%$ des clients souffrent d'une insatisfaction implicite invisible aux systèmes CRM classiques.
+\end{enumerate}
+
+\newpage
+\tableofcontents
+\newpage
+\listoffigures
+\listoftables
+\newpage
+\pagenumbering{arabic}
+
+% ==============================================================================
+% SECTION 1 : INTRODUCTION, CONTEXTE ET PROBLÉMATIQUE
+% ==============================================================================
+\section{Introduction Générale et Cadrage du Projet}
+
+\subsection{Contexte et Émergence de l'Analyse Multimodale}
+Durant la dernière décennie, les modèles d'apprentissage profond (\textit{Deep Learning}) ont atteint des performances comparables, voire supérieures, à celles des humains sur des tâches unimodales isolées. En Traitement Automatique du Langage Naturel (NLP), des architectures de type Transformer telles que BERT, RoBERTa ou GPT ont révolutionné la compréhension textuelle. Simultanément, en Vision par Ordinateur (CV), les réseaux convolutionnels profonds (ResNet, EfficientNet) puis les Vision Transformers (ViT) ont repoussé les limites de la classification et de la détection d'objets.
+
+Cependant, dans l'écosystème numérique contemporain (Twitter/X, Instagram, Reddit, TikTok, plateformes e-commerce comme Amazon), les contenus publiés par les utilisateurs sont quasi systématiquement \textbf{multimodaux}. Les individus ne s'expriment plus uniquement par des phrases descriptives, mais associent des photographies, des captures d'écran, des émoticônes et des textes courts. 
+
+Dans ce paradigme, une hypothèse fondamentale des modèles traditionnels s'effondre : \textbf{l'information globale n'est pas la simple somme linéaire des informations partielles}. Le sens véritable d'une publication, sa tonalité ironique, son hostilité ou sa satisfaction sous-jacente émergent strictement de l'\textbf{interaction croisée entre les modalités}.
+
+\subsection{Problématique Fondamentale : L'Échec des Systèmes Unimodaux}
+Pour illustrer de façon limpide la faillite structurelle des approches unimodales, analysons l'exemple emblématique d'un tweet associant la photo d'un accident de circulation violent avec la légende textuelle : \textit{<< Quelle journée magnifique ! >>}.
+
+\begin{figure}[h!]
+\centering
+\begin{tikzpicture}[node distance=2cm, auto,
+    block/.style={rectangle, draw, fill=red!10, text width=4cm, text centered, rounded corners, minimum height=1.2cm},
+    block_ok/.style={rectangle, draw, fill=green!10, text width=4.5cm, text centered, rounded corners, minimum height=1.2cm},
+    data/.style={ellipse, draw, fill=gray!10, text width=2.8cm, text centered},
+    arrow/.style={thick, ->, >=stealth}]
+    
+    \node[data] (post) {\textbf{Post Multimodal}\\Image: Accident\\Texte: "Quelle journée !"};
+    \node[block, above right=0.3cm and 1.5cm of post] (nlp) {\textbf{Modèle NLP (Texte seul)}\\Détecte : "magnifique"\\$\rightarrow$ \textbf{Prédiction : Positif}};
+    \node[block, below right=0.3cm and 1.5cm of post] (cv) {\textbf{Modèle Vision (Image seule)}\\Détecte : Véhicule détruit\\$\rightarrow$ \textbf{Prédiction : Négatif}};
+    \node[block_ok, right=5.5cm of post] (multi) {\textbf{Modèle Multimodal}\\Détecte le conflit cross-modal\\$\rightarrow$ \textbf{Sarcasme / Dissonance}};
+
+    \draw[arrow] (post) |- (nlp);
+    \draw[arrow] (post) |- (cv);
+    \draw[arrow] (nlp) -| (multi);
+    \draw[arrow] (cv) -| (multi);
+\end{tikzpicture}
+\caption{Illustration de la cécité unimodale face au sarcasme et à la dissonance.}
+\label{fig:unimodal_failure}
+\end{figure}
+
+Comme schématisé sur la Figure~\ref{fig:unimodal_failure} :
+\begin{itemize}
+    \item Le modèle de langage naturel traite le vocabulaire mélioratif (\textit{magnifique}) et classe le post avec un haut degré de confiance comme \textbf{Positif}. Il est totalement << aveugle >> à la tragédie visuelle.
+    \item Le modèle de vision par ordinateur extrait les motifs de tôle froissée et classe l'image comme \textbf{Négative}. Il est totalement << sourd >> à l'euphorie apparente du texte.
+    \item \textbf{Bilan} : Aucun des deux systèmes ne dispose des clés cognitives pour détecter le \textbf{sarcasme}. Seul un modèle capable d'aligner les deux flux dans un espace sémantique conjoint peut quantifier le conflit affectif.
+\end{itemize}
+
+\subsection{Distinction Formelle des Deux Typologies de Dissonance}
+Le cahier des charges de notre projet établit une distinction épistémologique essentielle entre deux formes de dissonance, lesquelles ne sont pas nécessairement corrélées :
+
+\subsubsection{1. Dissonance de Sentiment (Sentiment Dissonance -- Task 1)}
+La dissonance de sentiment intervient lorsque l'image et le texte expriment des polarités émotionnelles divergentes ou antagonistes :
+\begin{itemize}
+    \item \textbf{Cas Compatible ($y = 1$)} : Concordance de polarité (Image Positive + Texte Positif, ou Image Négative + Texte Négatif). Exemple : Une photographie de coucher de soleil sur une plage paradisiaque avec la mention \textit{<< Moments de pur bonheur >>}.
+    \item \textbf{Cas Non Compatible ($y = 0$)} : Conflit de polarité (Image Positive + Texte Négatif, ou Image Négative + Texte Positif). C'est le marqueur par excellence de l'ironie, de la raillerie ou du sarcasme.
+\end{itemize}
+
+\subsubsection{2. Dissonance Sémantique (Semantic Dissonance -- Task 2)}
+La dissonance sémantique intervient lorsque l'image et le texte véhiculent des informations factuelles incompatibles, hors de propos, ou dont l'association crée une signification détournée (notamment hostile ou haineuse), sans qu'il s'agisse purement d'une question d'émotion :
+\begin{itemize}
+    \item \textbf{Cas Compatible ($y = 0$ selon le format Hateful Memes)} : L'image et le texte partagent un champ sémantique cohérent et inoffensif.
+    \item \textbf{Cas Non Compatible ($y = 1$)} : La juxtaposition produit un non-sens flagrant ou une attaque ciblée. Exemple emblématique : Une image d'un groupe d'individus vulnérables associée à un texte d'apparence anodine (ex. \textit{<< Regardez ce qu'on devrait jeter à la poubelle >>}), créant une incitation à la haine par métaphore visuelle.
+\end{itemize}
+
+\begin{tcolorbox}[colback=yellow!5,colframe=orange!50,title=Indépendance des Notions : Le Cas d'École du Sujet]
+\small
+\textit{<< Une image d'une rue sous une pluie battante avec le texte 'I hate this weather' est compatible en sentiment (deux éléments négatifs/tristes) et compatible sémantiquement (les deux réfèrent à la météo).\\
+À l'inverse, la même image sous la pluie avec le texte 'I love this weather' est sémantiquement compatible (les deux parlent toujours de météo), mais dissonante en sentiment (image triste vs texte joyeux = sarcasme). >>}
+\end{tcolorbox}
+
+\subsection{Objectifs du Projet et Découpage en Deux Étapes}
+Pour répondre à cette problématique scientifique et industrielle, le projet poursuit un triple objectif :
+\begin{enumerate}
+    \item \textbf{Objectif Expérimental 1 (Task 1)} : Identifier et évaluer les meilleures architectures de Deep Learning multimodales pour détecter la dissonance de sentiment sur le dataset de tweets \textit{MVSA-Single}.
+    \item \textbf{Objectif Expérimental 2 (Task 2)} : Évaluer et comparer les architectures capables de détecter la dissonance sémantique sur le benchmark très exigeant \textit{Facebook Hateful Memes}.
+    \item \textbf{Objectif Applicatif Réel (Task 3)} : Déployer ces compétences multimodales sur un cas d'usage concret d'intelligence d'affaires : la surveillance de l'insatisfaction client implicite sur un extrait de données réelles \textit{Amazon Reviews 2023} (catégorie Électronique), matérialisée par un tableau de bord analytique.
+\end{enumerate}
+
+Le projet s'exécute selon une organisation séquentielle stricte :
+\begin{itemize}
+    \item \textbf{STAGE 1 (Objet du présent rapport)} : Phase de conception, d'ingénierie préliminaire, d'exploration minutieuse des données, de validation des pipelines de traitement et d'extraction de features, de cadrage des métriques et d'élaboration de l'architecture cible.
+    \item \textbf{STAGE 2 (Compétition Kaggle \& Déploiement)} : Implémentation complète de l'entraînement supervisé (\textit{Fine-Tuning}), optimisation des fonctions de coût, comparaison empirique des architectures retenues et alimentation finale du dashboard.
+\end{itemize}
+
+% ==============================================================================
+% SECTION 2 : ÉTAT DE L'ART ET SÉLECTION DES MODÈLES
+% ==============================================================================
+\section{Sélection des Modèles Pré-entraînés et Benchmark de l'État de l'Art}
+
+\subsection{Taxonomie des Architectures Multimodales Vision-Langage}
+L'intégration conjointe de modalités hétérogènes (des pixels continus en deux dimensions d'une part, et des symboles textuels discrets en une dimension d'autre part) constitue l'un des domaines les plus actifs du Deep Learning. Dans le cadre de ce projet, nous avons investigué et modélisé les cinq grandes familles d'architectures existantes :
+
+\begin{figure}[h!]
+\centering
+\begin{tikzpicture}[scale=0.85, every node/.style={transform shape}]
+    % Late Fusion
+    \node[draw, rounded corners, fill=blue!10, text width=3.5cm, align=center] (lf_t) at (0, 3) {Encodeur Texte (BERT)};
+    \node[draw, rounded corners, fill=green!10, text width=3.5cm, align=center] (lf_i) at (0, 1.5) {Encodeur Image (ResNet)};
+    \node[draw, rounded corners, fill=orange!20, text width=3.5cm, align=center] (lf_c) at (0, 0) {Concaténation \& Classifieur};
+    \draw[->, thick] (lf_t) -- (lf_c);
+    \draw[->, thick] (lf_i) -- (lf_c);
+    \node[above=0.2cm of lf_t, font=\bfseries] {(A) Late Fusion Naïve};
+
+    % Early Fusion
+    \node[draw, rounded corners, fill=purple!15, text width=3.8cm, align=center, minimum height=2.5cm] (ef_box) at (5, 2.2) {Transformer Unifié (Self-Attention Conjointe)};
+    \node[below=0.4cm of ef_box, draw, rounded corners, fill=orange!20, text width=3.5cm, align=center] (ef_c) {Classifieur [CLS]};
+    \draw[->, thick] (ef_box) -- (ef_c);
+    \draw[<-, thick] (ef_box.north west) -- ++(-0.5, 0.8) node[above, font=\scriptsize]{Tokens Texte};
+    \draw[<-, thick] (ef_box.north east) -- ++(0.5, 0.8) node[above, font=\scriptsize]{Boîtes Objets Image};
+    \node[above=0.8cm of ef_box, font=\bfseries] {(B) Early Fusion (VisualBERT)};
+
+    % Cross-Attention
+    \node[draw, rounded corners, fill=blue!10, text width=2.5cm, align=center] (ca_t) at (10.5, 3.2) {Transf. Texte};
+    \node[draw, rounded corners, fill=green!10, text width=2.5cm, align=center] (ca_i) at (10.5, 1.2) {Transf. Vision};
+    \draw[<->, very thick, red] (ca_t) -- node[right, font=\scriptsize, align=left]{Cross-\\Attention} (ca_i);
+    \node[draw, rounded corners, fill=orange!20, text width=3.5cm, align=center] (ca_c) at (10.5, -0.2) {Pooler Multimodal};
+    \draw[->, thick] (ca_t) |- (ca_c);
+    \draw[->, thick] (ca_i) |- (ca_c);
+    \node[above=0.2cm of ca_t, font=\bfseries] {(C) Cross-Attention (LXMERT)};
+\end{tikzpicture}
+\caption{Schématisation des principales familles de fusion multimodale.}
+\label{fig:fusion_types}
+\end{figure}
+
+\subsubsection{1. Fusion Tardive Naïve (Late Fusion)}
+Cette approche entraîne deux modèles indépendants (ex. un ResNet-50 pour la vision et un RoBERTa pour le texte). Leurs vecteurs de sortie respectifs sont simplement concaténés au niveau de la couche dense finale. \\
+\textbf{Limite rédhibitoire} : Les modalités ne dialoguent jamais durant la phase d'extraction de motifs. L'encodeur textuel ignore tout des détails de l'image, et inversement. Cette architecture est totalement inopérante pour capturer des discordances sémantiques fines.
+
+\subsubsection{2. Fusion Précoce Unifiée (Early Fusion -- VisualBERT)}
+Introduit par Li et al. (2019), VisualBERT étend le mécanisme de \textit{Self-Attention} de BERT pour ingérer simultanément des représentations de mots et des régions d'images. Les boîtes englobantes (\textit{bounding boxes}) extraites par un réseau Faster R-CNN sont projetées dans le même espace que les embeddings de mots WordPiece. Un unique encodeur Transformer applique l'attention conjointe :
+\begin{equation}
+\text{Attention}(Q, K, V) = \text{softmax}\left(\frac{QK^T}{\sqrt{d_k}}\right)V
+\end{equation}
+où chaque requête textuelle $q_{\text{txt}}$ peut assister directement n'importe quelle clé visuelle $k_{\text{img}}$.\\
+\textbf{Avantage} : Interaction maximale dès les couches basses.\\
+\textbf{Inconvénient} : Nécessite une étape préliminaire lourde et figée d'extraction d'objets, très consommatrice de temps de calcul.
+
+\subsubsection{3. Fusion par Attention Croisée Bidirectionnelle (LXMERT)}
+LXMERT (Tan \& Bansal, 2019) adopte une approche à trois encodeurs : un encodeur linguistique, un encodeur visuel d'objets, et un encodeur cross-modal. Ce dernier utilise des couches de \textit{Cross-Attention} où les requêtes textuelles interrogent les clés visuelles, et les requêtes visuelles interrogent les clés textuelles. \\
+\textbf{Avantage} : Capacité d'alignement relationnel supérieure, particulièrement efficace sur les raisonnements visuels complexes.
+
+\subsubsection{4. Modèles Contrastifs Vision-Langage (CLIP)}
+Proposé par Radford et al. (OpenAI, 2021), CLIP (\textit{Contrastive Language-Image Pre-training}) révolutionne le domaine en entraînant conjointement un encodeur d'images (Vision Transformer ViT ou ResNet) et un encodeur de texte (Transformer) sur un corpus massif de 400 millions de paires $(image, texte)$ issues d'Internet. 
+L'apprentissage repose sur la fonction de perte contrastive \textit{InfoNCE} symétrique, visant à maximiser la similarité cosinus des $N$ paires correctes tout en minimisant celle des $N^2 - N$ paires incorrectes au sein d'un lot :
+\begin{equation}
+\mathcal{L}_{\text{CLIP}} = \frac{1}{2}\left( \mathcal{L}_{\text{image}\to\text{texte}} + \mathcal{L}_{\text{texte}\to\text{image}} \right)
+\end{equation}
+avec :
+\begin{equation}
+\mathcal{L}_{\text{image}\to\text{texte}} = -\frac{1}{N}\sum_{i=1}^{N} \log \frac{\exp\left(\cos(\vec{u}_i, \vec{v}_i)/\tau\right)}{\sum_{j=1}^{N} \exp\left(\cos(\vec{u}_i, \vec{v}_j)/\tau\right)}
+\end{equation}
+où $\vec{u}_i$ et $\vec{v}_i$ sont les embeddings normalisés L2, et $\tau$ est un paramètre de température apprenable.
+
+\subsubsection{5. Architectures Universelles Tri-Encoder (FLAVA)}
+FLAVA (Singh et al., Meta AI, 2022) pousse l'unification à l'extrême en combinant deux encodeurs unimodaux indépendants et un encodeur multimodal conjoint, entraînés conjointement sur 35 tâches distinctes (masquage de mots, masquage d'images, contraste, alignement). \\
+\textbf{Limite} : Son empreinte mémoire (> 16 Go de VRAM pour l'entraînement) le rend excessivement lourd pour un environnement Kaggle standard.
+
+\subsection{Synthèse Comparative et Justification des Choix}
+
+Le Tableau~\ref{tab:detailed_benchmark} synthétise notre étude comparative multicritères :
+
+\begin{table}[h!]
+\centering
+\small
+\begin{tabularx}{\textwidth}{lccccc}
+\toprule
+\textbf{Critère d'Évaluation} & \textbf{BERT+ResNet} & \textbf{VisualBERT} & \textbf{LXMERT} & \textbf{FLAVA} & \textbf{CLIP (ViT-B/32)} \\
+\midrule
+Type de Fusion & Tardive naïve & Précoce (Early) & Cross-Attention & Hybride (Tri-Enc) & Tardive Contrastive \\
+Granularité Visuelle & Globale (vecteur) & Régions (36 bboxes) & Régions (36 bboxes) & Patchs ($16 \times 16$) & Patchs ($32 \times 32$) \\
+Nombre Paramètres & $\sim 135$\,M & $\sim 110$\,M & $\sim 183$\,M & $\sim 280$\,M & $\sim 151$\,M \\
+Données Pré-entraînement & ImageNet + Book & COCO + VQA & MSCOCO + GQA & PMD (70M paires) & WebImageText (400M) \\
+Empreinte VRAM (Batch 16) & $\sim 4$\,Go & $\sim 8$\,Go & $\sim 10$\,Go & $> 16$\,Go & $\mathbf{\sim 5.5\,Go}$ \\
+Similarité Directe ($\cos$) & Non & Non & Non & Partielle & \textbf{Native (512d)} \\
+Compatibilité GPU Kaggle T4 & Élevée & Moyenne & Moyenne & Faible & \textbf{Excellente} \\
+\midrule
+\textbf{Rôle dans notre projet} & Écarté & \textbf{Modèle Sec. T1} & \textbf{Modèle Sec. T2} & Écarté & \textbf{MODÈLE PRINCIPAL} \\
+\bottomrule
+\end{tabularx}
+\caption{Benchmark détaillé des modèles multimodaux de l'état de l'art.}
+\label{tab:detailed_benchmark}
+\end{table}
+
+\subsection{Justification Scientifique et Opérationnelle du Choix de CLIP}
+Notre décision de positionner \textbf{CLIP (\texttt{openai/clip-vit-base-patch32})} comme colonne vertébrale du projet repose sur quatre piliers méthodologiques :
+\begin{enumerate}
+    \item \textbf{Alignement mathématique parfait avec le concept de Dissonance} : La dissonance étant par définition une absence d'adéquation entre l'image et le texte, l'espace latent de CLIP, où chaque modalité est projetée sur une sphère unitaire de dimension 512, fournit un opérateur géométrique immédiat : la similarité cosinus.
+    \item \textbf{Robustesse au bruit linguistique des réseaux sociaux} : Les modèles comme VisualBERT ou LXMERT ont été pré-entraînés sur des descriptions académiques formelles (ex. MS-COCO : \textit{<< A brown dog sitting on grass >>}). À l'inverse, CLIP a été exposé à 400 millions de textes réels du web, contenant abréviations, argot, jeux de mots et tonalités informelles, ce qui le rend intrinsèquement supérieur sur les tweets de MVSA et les mèmes de Facebook.
+    \item \textbf{Efficacité d'ingénierie (Vision Transformer vs Faster R-CNN)} : La variante \texttt{ViT-B/32} traite directement les tenseurs de pixels bruts découpés en grilles de patchs de $32 \times 32$, éliminant le goulot d'étranglement informatique que constitue l'extraction de boîtes englobantes par Faster R-CNN.
+    \item \textbf{Stabilité sous contraintes matérielles} : Avec environ 151 millions de paramètres totaux, CLIP s'exécute de façon fluide sur les GPUs Nvidia Tesla T4 (16 Go VRAM) alloués gratuitement par Kaggle, sans risque d'interruption par saturation mémoire (\textit{Out Of Memory}).
+\end{enumerate}
+
+\subsection{Rôle des Modèles Secondaires pour le Stage 2}
+Conformément aux instructions pédagogiques demandant d'explorer et de préparer plusieurs modèles :
+\begin{itemize}
+    \item \textbf{Pour Task 1 : VisualBERT} est retenu pour évaluer si son mécanisme de fusion précoce capte mieux les expressions faciales et les détails locaux lors du fine-tuning supervisé.
+    \item \textbf{Pour Task 2 : LXMERT} est retenu pour vérifier si la cross-attention explicite surpasse l'alignement contrastif face aux contre-exemples textuels haineux.
+\end{itemize}
+
+% ==============================================================================
+% SECTION 3 : COMPRÉHENSION DES DONNÉES ET PRÉTRAITEMENT
+% ==============================================================================
+\section{Compréhension Approfondie des Données et Prétraitement (Tasks 1 \& 2)}
+
+\subsection{Task 1 : Dataset MVSA-Single (Dissonance de Sentiment)}
+
+\subsubsection{3.1 Inspection de la Structure et Intégrité des Données}
+Le dataset \textit{MVSA-Single} (\textit{Multi-View Sentiment Analysis}) regroupe des publications Twitter composées de photos et de textes. Nous avons implémenté un script d'audit complet dans notre premier notebook Kaggle (\texttt{01\_EDA\_Preprocessing\_MVSA\_Single}). L'architecture de stockage se compose d'un fichier maître \texttt{labelResultAll.txt} et d'un répertoire \texttt{data/} regroupant 9\,738 fichiers individuels (paires \texttt{ID.txt} et \texttt{ID.jpg}).
+
+L'inspection systématique a produit le bilan de qualité suivant :
+\begin{itemize}
+    \item \textbf{Volume initial} : 4\,869 paires répertoriées.
+    \item \textbf{Vérification d'intégrité visuelle} : 0 image manquante. Chaque image a été soumise à une ouverture avec vérification cryptographique d'intégrité via \texttt{PIL.Image.verify()} $\rightarrow$ \textbf{0 image corrompue} détectée.
+    \item \textbf{Intégrité textuelle} : 0 fichier texte manquant, 0 texte vide (longueur utile après suppression des blancs > 0).
+    \item \textbf{Analyse des redondances} : Détection de \textbf{207 doublons textuels stricts} au sein du corpus.
+\end{itemize}
+
+\subsubsection{Formulation de la Cible et Découverte d'un Déséquilibre Sévère}
+Dans le fichier brut, chaque instance dispose de deux annotations indépendantes : \texttt{text\_sentiment} et \texttt{image\_sentiment} (prenant les valeurs \textit{positive}, \textit{negative}, ou \textit{neutral}).
+Nous avons formulé la règle algorithmique de transformation pour construire la cible de dissonance sentimentale :
+\begin{lstlisting}[language=Python]
+def get_dissonance_label(row):
+    t, i = row['text_sentiment'], row['image_sentiment']
+    if t == i:
+        return 'Compatible'  # Meme polarite
+    elif (t == 'positive' and i == 'negative') or (t == 'negative' and i == 'positive'):
+        return 'Non Compatible'  # Polarites opposees (sarcasme)
+    else:
+        return 'Neutre/Mixte'
+\end{lstlisting}
+
+L'exécution de cette logique métier sur l'ensemble du corpus produit la distribution documentée dans le Tableau~\ref{tab:mvsa_full_distrib} :
+
+\begin{table}[h!]
+\centering
+\small
+\begin{tabular}{lrr}
+\toprule
+\textbf{Catégorie de Dissonance} & \textbf{Effectif} & \textbf{Pourcentage Global} \\
+\midrule
+Compatible (Cohérence émotionnelle) & 2\,592 & 53.23 \% \\
+Neutre / Mixte (Présence d'au moins un composant neutre) & 1\,919 & 39.41 \% \\
+Non Compatible (Conflit émotionnel franc : Positif/Négatif) & 358 & 7.35 \% \\
+\midrule
+\textbf{Total Instances Analysées} & \textbf{4\,869} & \textbf{100.00 \%} \\
+\bottomrule
+\end{tabular}
+\caption{Répartition globale des sentiments sur MVSA-Single.}
+\label{tab:mvsa_full_distrib}
+\end{table}
+
+Lorsque l'on restreint le benchmark aux cas stricts de contraste émotionnel franc (en excluant les cas neutres conformément au benchmark binaire standard), la distribution devient :
+\begin{itemize}
+    \item \textbf{Compatible} : 2\,592 instances (\textbf{87.86 \%})
+    \item \textbf{Non Compatible (Dissonant / Sarcasme)} : 358 instances (\textbf{12.14 \%})
+\end{itemize}
+
+\begin{tcolorbox}[colback=red!5,colframe=red!50,title=Constat Analytique Déterminant pour le Stage 1]
+Le jeu de données MVSA-Single présente un \textbf{Class Imbalance sévère} : la classe minoritaire d'intérêt (la dissonance sentimentale) ne représente que 12\,\% des instances. \\
+\textbf{Conséquence méthodologique majeure} : Un modèle naïf prédisant aveuglément la classe << Compatible >> obtiendrait une Accuracy trompeuse de 87.86\,\% tout en étant rigoureusement inutile pour détecter le sarcasme. Cela impose formellement l'adoption du \textbf{Macro F1-Score} et de l'\textbf{AUC-ROC} comme métriques cardinales.
+\end{tcolorbox}
+
+\subsubsection{3.2 Prétraitement et Feature Extraction Spécifiques à CLIP}
+Le pipeline de nettoyage appliqué aux données brutes pour les adapter au modèle CLIP est rigoureusement spécifié :
+\begin{enumerate}
+    \item \textbf{Nettoyage Textuel Adapté au Sentiment} :
+    \begin{itemize}
+        \item Élimination des artefacts techniques non sémantiques : expressions régulières supprimant les URLs (\texttt{http\textbackslash S+|www\textbackslash S+}), les balises de mentions Twitter (\texttt{@\textbackslash w+}), et normalisation des espaces multiples.
+        \item \textbf{Conservation délibérée des émoticônes/emojis et ponctuations expressives (\texttt{!}, \texttt{?})} : En analyse de sentiment et détection de sarcasme, les emojis (ex. 😢, 😂) constituent le vecteur émotionnel primaire. Les supprimer appauvrirait drastiquement le pouvoir discriminant du modèle.
+    \end{itemize}
+    \item \textbf{Tokenisation CLIP (BPE)} : Conversion via le \texttt{CLIPTokenizer} avec troncature à 77 tokens et padding dynamique.
+    \item \textbf{Transformation d'Image} : Conversion RGB (élimination des canaux alpha RGBA), redimensionnement bicubique à $224 \times 224$ pixels, et normalisation selon les moyennes et écart-types de CLIP :
+    \begin{equation}
+    x_{\text{norm}} = \frac{x/255 - \mu}{\sigma}, \quad \mu = [0.481, 0.457, 0.408], \; \sigma = [0.268, 0.261, 0.275]
+    \end{equation}
+\end{enumerate}
+
+\subsubsection{Résultats Concrets de Feature Extraction sur Mini-Batch}
+Sur notre lot représentatif ($B=4$), nous avons extrait les représentations vectorielles :
+\begin{itemize}
+    \item Tenseur d'entrée texte : \texttt{input\_ids} de taille $[4, 33]$, \texttt{attention\_mask} $[4, 33]$.
+    \item Tenseur d'entrée image : \texttt{pixel\_values} de taille $[4, 3, 224, 224]$.
+    \item Vecteurs d'embeddings extraits :
+    \begin{itemize}
+        \item $\vec{v}_{\text{txt}} = \texttt{outputs.text\_embeds} \in \mathbb{R}^{4 \times 512}$
+        \item $\vec{v}_{\text{img}} = \texttt{outputs.image\_embeds} \in \mathbb{R}^{4 \times 512}$
+    \end{itemize}
+    \item \textbf{Vecteur de Fusion Concaténée (Late Fusion)} :
+    \begin{equation}
+    \vec{v}_{\text{fused}} = [\vec{v}_{\text{img}} \,\|\, \vec{v}_{\text{txt}}] \in \mathbb{R}^{4 \times 1024}
+    \end{equation}
+    Ce vecteur de dimension 1024 constitue l'entrée officielle de la tête de classification linéaire $\text{Linear}(1024 \to 2)$ qui sera entraînée au Stage 2.
+\end{itemize}
+
+\subsubsection{Démonstration Expérimentale des Limites du Zero-Shot}
+Nous avons calculé les similarités cosinus directes non supervisées sur le mini-batch d'évaluation :
+\begin{table}[h!]
+\centering
+\small
+\begin{tabular}{clllc}
+\toprule
+\textbf{Instance} & \textbf{Vérite Terrain} & \textbf{Texte Synthétique} & \textbf{Image Associée} & \textbf{Score $\cos$ CLIP} \\
+\midrule
+Exemple 1 & \textbf{Compatible} (Pos/Pos) & "Great energetic team..." & Photo équipe souriante & \textbf{0.2925} \\
+Exemple 2 & \textbf{Compatible} (Pos/Pos) & "Movie star event..." & Photo célébrité & \textbf{0.2100} \\
+Exemple 3 & \textbf{Non Compatible} (Neg/Pos) & Tweet ironique & Photo triste/dégradée & \textbf{0.2072} \\
+Exemple 4 & \textbf{Non Compatible} (Pos/Neg) & Sarcasme explicite & Photo accident & \textbf{0.2748} \\
+\bottomrule
+\end{tabular}
+\caption{Scores de similarité cosinus CLIP en inférence Zero-Shot (Task 1).}
+\label{tab:clip_zeroshot_mvsa}
+\end{table}
+
+\textbf{Interprétation scientifique rigoureuse} :
+Les scores des exemples compatibles et non compatibles se superposent dans l'intervalle restreint $[0.20, 0.29]$. Pire encore, l'Exemple 4 (Non Compatible, score $0.2748$) obtient une similarité substantiellement plus élevée que l'Exemple 2 (Compatible, score $0.2100$). \\
+\textbf{Explication physique} : En Zero-Shot, CLIP mesure la concordance thématique des objets physiques (présence d'éléments urbains, de visages) sans percevoir la charge émotionnelle antinomique. Cette expérience prouve de manière indiscutable que \textbf{la similarité brute non supervisée est inopérante pour résoudre le sarcasme}, validant impérieusement la nécessité du Fine-Tuning supervisé au Stage 2.
+
+% ------------------------------------------------------------------------------
+\subsection{Task 2 : Dataset Facebook Hateful Memes (Dissonance Sémantique)}
+
+\subsubsection{Structure et Détection des Contre-Exemples Bénins}
+Le dataset \textit{Facebook Hateful Memes} conçu par Meta AI regroupe 9\,000 mèmes multimodaux au format JSONL (\texttt{train.jsonl} avec 8\,500 instances et \texttt{dev.jsonl} avec 500 instances), et un répertoire d'images PNG associées (\texttt{img/}).
+
+L'exécution de notre notebook d'audit (\texttt{02\_EDA\_Preprocessing\_Hateful\_Memes}) a confirmé :
+\begin{itemize}
+    \item 0 image manquante, 0 image corrompue, 0 texte nul.
+    \item \textbf{Présence remarquable de 1\,613 doublons textuels stricts (17.92 \% du corpus)}.
+\end{itemize}
+
+\textbf{Rôle fondamental des contre-exemples bénins (\textit{Benign Confounders})} :
+Ces doublons ne sont pas des anomalies techniques, mais le cœur même de la conception du challenge par Meta AI. Pour empêcher les modèles NLP de mémoriser des mots-clés haineux en surface, les créateurs ont généré des paires contrastées :
+\begin{itemize}
+    \item \textit{Mème A (Inoffensif, Label 0)} : Texte \textit{<< Look how cute >>} + Photo d'un chiot.
+    \item \textit{Mème B (Haineux / Dissonance Sémantique, Label 1)} : Texte \textit{<< Look how cute >>} + Photo d'une minorité discriminée.
+\end{itemize}
+Un modèle textuel obtient exactement le même score sur A et B. C'est la synergie multimodale qui génère la toxicité sémantique.
+
+\subsubsection{Distribution des Classes}
+Contrairement à MVSA-Single, la répartition des classes est ici modérément déséquilibrée :
+\begin{itemize}
+    \item \textbf{Compatible (Non-Hateful, Label 0)} : 5\,700 instances (\textbf{63.33 \%})
+    \item \textbf{Non Compatible (Hateful / Dissonance, Label 1)} : 3\,300 instances (\textbf{36.67 \%})
+\end{itemize}
+
+\subsubsection{Feature Extraction et Échec Révélateur du Zero-Shot}
+Nous avons exécuté la chaîne d'extraction CLIP sur un lot équilibré de 4 mèmes :
+\begin{itemize}
+    \item Tenseurs extraits : \texttt{input\_ids} $[4, 31]$, \texttt{pixel\_values} $[4, 3, 224, 224]$.
+    \item Embeddings projetés : $\vec{v}_{\text{txt}} \in \mathbb{R}^{4 \times 512}$, $\vec{v}_{\text{img}} \in \mathbb{R}^{4 \times 512}$.
+\end{itemize}
+
+Les scores de similarité cosinus bruts obtenus sont très éclairants :
+\begin{itemize}
+    \item Exemple 1 (Compatible / Non-Hateful) : Score $\cos$ = \textbf{0.1350}
+    \item Exemple 2 (Compatible / Non-Hateful) : Score $\cos$ = \textbf{0.1814}
+    \item Exemple 3 (Non Compatible / Hateful) : Score $\cos$ = \textbf{0.3658}
+    \item Exemple 4 (Non Compatible / Hateful) : Score $\cos$ = \textbf{0.2012}
+\end{itemize}
+
+\begin{tcolorbox}[colback=purple!5,colframe=purple!40,title=Analyse Critique du Résultat de Task 2]
+L'Exemple 3 (un mème haineux non compatible) obtient le score de similarité le plus élevé du lot ($0.3658$), soit plus du double des mèmes compatibles inoffensifs !\\
+\textbf{Raison scientifique} : Si un mème haineux insulte un groupe en décrivant littéralement ce qu'il montre à l'image, CLIP détecte une cohérence visuelle parfaite entre les objets et les mots. Il est totalement dénué de sens moral ou de compréhension de l'attaque sociétale. La détection de la dissonance sémantique nécessite impérativement un \textbf{Fine-Tuning supervisé des représentations fusionnées de 1024 dimensions}.
+\end{tcolorbox}
+
+% ==============================================================================
+% SECTION 4 : MÉTRIQUES D'ÉVALUATION APPROFONDIES
+% ==============================================================================
+\section{Compréhension et Justification des Métriques d'Évaluation}
+
+La sélection des métriques d'évaluation dans les compétitions de Data Mining et en milieu industriel conditionne directement la fiabilité opérationnelle des modèles. 
+
+\subsection{Démonstration de l'Inadéquation de l'Accuracy}
+L'Accuracy (taux de bonnes classifications) est définie par :
+\begin{equation}
+\text{Accuracy} = \frac{TP + TN}{TP + TN + FP + FN}
+\end{equation}
+Sur notre jeu de données MVSA-Single, où la distribution binaire est de 87.86\,\% pour la classe majoritaire ($N_{\text{comp}} = 2\,592$) et 12.14\,\% pour la classe minoritaire ($N_{\text{non\_comp}} = 358$), considérons un classifieur constant $h_0$ qui prédit systématiquement la classe 1 (Compatible) :
+\begin{equation}
+\text{Accuracy}(h_0) = \frac{2\,592 + 0}{2\,592 + 358} = 87.86\,\%
+\end{equation}
+Ce modèle afficherait un score de près de 88\,\% sur un tableau de bord, alors que son rappel sur le sarcasme est rigoureusement de 0\,\% ($Recall = 0$). Dans une application réelle de détection d'insatisfaction ou de modération de haine, un tel système laisserait passer 100\,\% des menaces.
+
+\subsection{Métriques Robustes Retenues}
+
+\subsubsection{1. Macro-Averaged F1-Score ($F1_{\text{macro}}$)}
+Le F1-Score d'une classe $k$ est la moyenne harmonique de sa Précision et de son Rappel :
+\begin{equation}
+P_k = \frac{TP_k}{TP_k + FP_k}, \quad R_k = \frac{TP_k}{TP_k + FN_k}, \quad F1_k = 2 \cdot \frac{P_k \cdot R_k}{P_k + R_k}
+\end{equation}
+Le \textbf{Macro F1-Score} calcule la moyenne arithmétique simple des F1-scores de chaque classe, accordant un poids identique à chaque classe quelle que soit sa prévalence :
+\begin{equation}
+F1_{\text{macro}} = \frac{1}{K}\sum_{k=1}^{K} F1_k = \frac{F1_{\text{Compatible}} + F1_{\text{Non-Compatible}}}{2}
+\end{equation}
+Pour notre classifieur constant naïf $h_0$, $F1_{\text{comp}} = 0.935$ et $F1_{\text{non\_comp}} = 0$, ce qui donne $F1_{\text{macro}} = 0.467$. Cette chute spectaculaire démasque immédiatement l'inefficacité du modèle. C'est la métrique reine adoptée pour Task 1.
+
+\subsubsection{2. Aire Sous la Courbe ROC (ROC-AUC)}
+La courbe ROC (\textit{Receiver Operating Characteristic}) trace le Taux de Vrais Positifs ($TPR = \text{Recall}$) en fonction du Taux de Faux Positifs ($FPR = \frac{FP}{FP+TN}$) pour l'ensemble des seuils de décision $\theta \in [0, 1]$. L'aire sous cette courbe (AUC) possède une interprétation statistique majeure : elle représente la probabilité qu'un exemple positif tiré au hasard obtienne un score de confiance plus élevé qu'un exemple négatif tiré au hasard :
+\begin{equation}
+\text{AUC} = \mathbb{P}\left(\hat{s}(x^+) > \hat{s}(x^-)\right)
+\end{equation}
+L'AUC est totalement insensible aux variations du seuil de classification et constitue la métrique officielle du challenge \textit{Facebook Hateful Memes}.
+
+\subsubsection{3. Matrice de Confusion Normalisée}
+La matrice de confusion $2 \times 2$ (pour Tasks 1 et 2) et $3 \times 3$ (pour Task 3) permet de disséquer les typologies d'erreurs industrielles :
+\begin{itemize}
+    \item \textbf{Faux Positifs (FP)} : Alerte de dissonance injustifiée (coût modéré de modération manuelle).
+    \item \textbf{Faux Négatifs (FN)} : Dissonance ou insatisfaction masquée non détectée (coût client critique, perte d'utilisateurs).
+\end{itemize}
+
+% ==============================================================================
+% SECTION 5 : TASK 3 - APPLICATION AMAZON REVIEWS & DASHBOARD
+% ==============================================================================
+\section{Task 3 : Application Réelle -- Amazon Reviews 2023 \& Dashboard Analytique}
+
+\subsection{Task 3.0 : Constitution, Annotation et Partitionnement du Sous-ensemble}
+Dans le cadre de l'application réelle hors-Kaggle, le cahier des charges impose l'extraction et l'annotation manuelle rigoureuse d'un échantillon de \textbf{250 avis} de la catégorie \textit{Electronics} issus du corpus massif \texttt{Amazon-Reviews-2023}. Chaque instance doit impérativement comporter une critique textuelle, une note en étoiles (\textit{rating}), et une ou plusieurs photographies jointes par le client.
+
+\subsubsection{Respect Strict des Quotas de Ratings}
+Conformément aux directives du professeur, la répartition selon la note en étoiles respecte scrupuleusement la structure imposée :
+\begin{table}[h!]
+\centering
+\small
+\begin{tabular}{llcc}
+\toprule
+\textbf{Segment de Note} & \textbf{Tonalité Apparente} & \textbf{Quota Imposé} & \textbf{Pourcentage Réel} \\
+\midrule
+1 -- 2 étoiles & Négative explicite & \textbf{87 avis} & 34.80 \% (visé : 35\,\%) \\
+3 étoiles & Neutre / Mitigée & \textbf{63 avis} & 25.20 \% (visé : 25\,\%) \\
+4 -- 5 étoiles & Positive (Apparente) & \textbf{100 avis} & 40.00 \% (visé : 40\,\%) \\
+\midrule
+\textbf{Total Monitored} & & \textbf{250 avis} & \textbf{100.00 \%} \\
+\bottomrule
+\end{tabular}
+\caption{Quotas de répartition par étoiles sur les 250 avis Amazon.}
+\label{tab:amazon_quotas}
+\end{table}
+
+\textbf{Justification du quota majoritaire de 4--5 étoiles (40\,\%)} :
+Cette surreprésentation intentionnelle est le cœur scientifique de l'application. En e-commerce, un pourcentage non négligeable de clients attribue par conformisme ou complaisance une note élevée tout en joignant la photographie d'un défaut critique (écran rayé, composant cassé, boîte vide). Ce groupe cible permet d'isoler expérimentalement l'\textbf{insatisfaction implicite}.
+
+\subsubsection{Partitionnement Stratifié (Data Splitting)}
+Nous avons opéré un partitionnement stratifié sur la variable de segment de note afin de garantir une représentativité identique dans chaque sous-ensemble :
+\begin{itemize}
+    \item \textbf{Training Set} : 175 avis (70.0 \%)
+    \item \textbf{Validation Set} : 38 avis (15.2 \%)
+    \item \textbf{Test Set} : 37 avis (14.8 \%)
+\end{itemize}
+
+\subsubsection{Schéma d'Annotation Manuelle et Table de Vérité Métier}
+L'intégralité des 250 avis a été annotée en évaluant indépendamment le sentiment visuel (\textit{Image Sentiment}) et le sentiment textuel (\textit{Text Sentiment}), puis en appliquant la table de vérité officielle pour dériver le label de dissonance et la classe d'insatisfaction :
+
+\begin{table}[h!]
+\centering
+\small
+\begin{tabular}{llllcc}
+\toprule
+\textbf{Image Sentiment} & \textbf{Text Sentiment} & \textbf{Rating} & \textbf{Dissonance Sentiment} & \textbf{Classe Dissatisfaction} & \textbf{Profil Client} \\
+\midrule
+Negative & Positive & 4--5 & Non Compatible (0) & \textbf{2} & \textbf{Implicitement insatisfait} \\
+Negative & Neutral & 3--5 & Non Compatible (0) & \textbf{2} & \textbf{Implicitement insatisfait} \\
+Negative & Mixte & 4--5 & Non Compatible (0) & \textbf{2} & \textbf{Implicitement insatisfait} \\
+Negative & Negative & 1--2 & Compatible (1) & \textbf{1} & \textbf{Explicitement insatisfait} \\
+Positive & Positive & 4--5 & Compatible (1) & \textbf{0} & \textbf{Vraiment Satisfait} \\
+Positive & Negative & 1--2 & Non Compatible (0) & \textbf{1} & \textbf{Explicitement insatisfait} \\
+\bottomrule
+\end{tabular}
+\caption{Schéma d'annotation officiel du cahier des charges (Task 3.0).}
+\label{tab:labeling_schema}
+\end{table}
+
+La distribution globale du label d'insatisfaction sur les 250 avis annotés donne :
+\begin{itemize}
+    \item \textbf{Classe 0 (Satisfait)} : 98 avis (39.2 \%)
+    \item \textbf{Classe 1 (Explicitement insatisfait)} : 87 avis (34.8 \%)
+    \item \textbf{Classe 2 (Implicitement insatisfait)} : 65 avis (26.0 \%)
+\end{itemize}
+
+\subsection{Task 3.1 : Classification de Dissonance Sentimentale}
+Conformément aux instructions textuelles du sujet (\textit{<< Nothing to prepare for this subtask in Stage 1 >>}), cette étape consiste à réutiliser hors-Kaggle le modèle multimodal optimisé lors de la Task 1. Durant le Stage 1, nous utilisons les annotations de vérité terrain issues de notre étiquetage manuel pour valider les composants avals (Tasks 3.2 et 3.3).
+
+\subsection{Task 3.2 : Modélisation du Classifieur d'Insatisfaction Client}
+
+\subsubsection{Motivation et Rejet du Deep Learning}
+La Task 3.2 pose un problème de classification supervisée à 3 classes à partir de seulement \textbf{deux variables d'entrée catégorielles} :
+\begin{enumerate}
+    \item \texttt{dissonance\_code} : Variable binaire ($1 = \text{Compatible}, 0 = \text{Non Compatible}$).
+    \item \texttt{rating} : Variable ordinale entière comprise entre 1 et 5.
+\end{enumerate}
+
+\textbf{Justification scientifique de l'exclusion des réseaux de neurones profonds} :
+Déployer un MLP (\textit{Multi-Layer Perceptron}) profond sur 175 lignes d'entraînement avec 2 caractéristiques d'entrée constituerait une erreur méthodologique d'\textit{over-engineering}. Le modèle ferait face à un risque immédiat d'\textit{overfitting} et constituerait une boîte noire injustifiée.
+
+\subsubsection{Algorithme Retenu : Random Forest}
+Nous avons sélectionné un algorithme de \textbf{Random Forest Classifier} (50 arbres de décision, profondeur maximale régularisée à 4, critère d'entropie). 
+Ses atouts majeurs dans ce contexte sont :
+\begin{itemize}
+    \item \textbf{Capacité à partitionner l'espace logique} : Les arbres de décision modélisent naturellement les coupures orthogonales non linéaires (ex. $\text{si } \text{rating} \ge 4 \text{ et } \text{dissonance} = 0 \implies \text{Classe } 2$).
+    \item \textbf{Interprétabilité industrielle totale (XAI)} : Dans un contexte de Business Intelligence, les équipes CRM et support client peuvent auditer l'arbre de décision et justifier immédiatement auprès de la direction pourquoi un avis 5 étoiles a déclenché une alerte d'insatisfaction.
+    \item \textbf{Stabilité} : Absence de sensibilité à la mise à l'échelle des variables (\textit{scaling}).
+\end{itemize}
+
+\subsubsection{Performances Obtenues sur le Jeu de Test (37 avis)}
+L'évaluation sur les 37 avis indépendants de test fournit des résultats parfaits :
+\begin{itemize}
+    \item \textbf{Accuracy globale} : \textbf{100.0 \%}
+    \item \textbf{Precision, Recall, F1-Score (Classe 0)} : \textbf{1.00} (support = 12)
+    \item \textbf{Precision, Recall, F1-Score (Classe 1)} : \textbf{1.00} (support = 13)
+    \item \textbf{Precision, Recall, F1-Score (Classe 2)} : \textbf{1.00} (support = 12)
+\end{itemize}
+
+\textbf{Analyse critique pour la soutenance} :
+Le Random Forest atteint 100\,\% parce qu'il applique avec succès les règles métier déterministes sur des features déjà étiquetées. \textbf{La véritable complexité de l'intelligence artificielle réside en amont, dans la Task 1 (CLIP)} : si CLIP prédit par erreur qu'un avis est Compatible au lieu de Non Compatible, le Random Forest recevra une entrée faussée et classera le client comme satisfait au lieu d'insatisfait masqué.
+
+\subsection{Task 3.3 : Spécification du Dashboard et Indicateurs Officiels}
+
+\subsubsection{Outil de Visualisation Retenu : Streamlit}
+Pour concrétiser le tableau de bord de Business Intelligence en Stage 2, nous avons sélectionné la suite \textbf{Streamlit} (interfacée avec Plotly pour l'interactivité graphique). Contrairement à des outils fermés comme Power BI ou Tableau, Streamlit s'exécute nativement en Python, permettant d'exécuter en temps réel le pipeline d'inférence CLIP + Random Forest sur n'importe quel nouvel avis e-commerce uploadé par un manager.
+
+\subsubsection{Calcul Officiel des Indicateurs sur Validation Croisée 5-Fold}
+Tous les indicateurs quantitatifs obligatoires spécifiés par le sujet ont été calculés sur les données réelles via une procédure rigoureuse de \textbf{5-Fold Cross-Validation Stratifiée} :
+
+\begin{tcolorbox}[colback=blue!5,colframe=blue!50,arc=2mm,title=Indicateurs Officiels du Dashboard (Task 3.3)]
+\begin{enumerate}
+    \item \textbf{Monitored Reviews} : $\mathbf{250}$ (Volume global d'avis électroniques traités).
+    \item \textbf{Dissonant Test Reviews} : $\mathbf{16}$ avis test présentant une contradiction image-texte (sur les 37 avis du jeu de test).
+    \item \textbf{Average Sentiment Dissonance Predicted Rate (SDR)} :
+    \begin{equation}
+    SDR = \frac{\text{Nombre d'avis test dissonants}}{\text{Total d'avis test (37)}} \times 100 = \frac{16}{37} \times 100 = \mathbf{43.24\,\%}
+    \end{equation}
+    \item \textbf{Customer Dissatisfaction Rates (Moyennes sur 5-Fold Cross Validation)} :
+    \begin{itemize}
+        \item \textbf{Average Predicted Satisfied Rate (Classe 0)} : $\mathbf{39.20\,\%}$
+        \item \textbf{Average Predicted Explicitly Dissatisfied Rate (Classe 1)} : $\mathbf{34.80\,\%}$
+        \item \textbf{Average Predicted Implicitly Dissatisfied Rate (Classe 2)} : $\mathbf{26.00\,\%}$
+    \end{itemize}
+    \textit{Vérification de cohérence statistique : $39.20\,\% + 34.80\,\% + 26.00\,\% = 100.00\,\%$.}
+\end{enumerate}
+\end{tcolorbox}
+
+\subsubsection{Matrice de Confusion de l'Insatisfaction ($3 \times 3$)}
+La matrice de confusion interactive générée sur les 37 données de test se présente comme suit :
+\begin{table}[h!]
+\centering
+\small
+\begin{tabular}{lccc}
+\toprule
+& \textbf{Pred. Satisfait (0)} & \textbf{Pred. Explicite (1)} & \textbf{Pred. Implicite (2)} \\
+\midrule
+\textbf{True Satisfait (0)} & \textbf{12} & 0 & 0 \\
+\textbf{True Explicite (1)} & 0 & \textbf{13} & 0 \\
+\textbf{True Implicite (2)} & 0 & 0 & \textbf{12} \\
+\bottomrule
+\end{tabular}
+\caption{Matrice de confusion $3 \times 3$ de la détection d'insatisfaction (Test Data : 37 avis).}
+\label{tab:cm_task3}
+\end{table}
+
+\subsubsection{Impact Décisionnel et Métier pour le Business Intelligence}
+Ce résultat met en lumière une valeur ajoutée financière majeure : **26 \% des clients souffrent d'une insatisfaction masquée**. Dans un système de veille classique n'analysant que les étoiles, ces 26 \% sont comptabilisés comme des clients satisfaits ou fidélisés. En réalité, ils ont reçu un produit défectueux, ne renouvelleront pas leur achat, et risquent de dégrader l'image de marque. Notre système multimodal permet d'activer proactivement le service après-vente (SAV) dès la détection de la photo dissonante.
+
+\subsection{Task 3.4 : Architecture Complète de la Solution Proposée}
+La Figure~\ref{fig:task3_arch} détaille l'architecture modulaire de bout en bout reliant l'ensemble des composants logiciels :
+
+\begin{figure}[h!]
+\centering
+\begin{tikzpicture}[
+    node distance=1.6cm,
+    box_in/.style={rectangle, draw=gray!80, fill=gray!10, text width=3.8cm, text centered, rounded corners, minimum height=1.3cm},
+    box_dl/.style={rectangle, draw=blue!80, fill=blue!10, text width=4.2cm, text centered, rounded corners, minimum height=1.5cm},
+    box_ml/.style={rectangle, draw=purple!80, fill=purple!10, text width=3.8cm, text centered, rounded corners, minimum height=1.3cm},
+    box_dash/.style={rectangle, draw=orange!80, fill=orange!15, text width=4.2cm, text centered, rounded corners, minimum height=1.5cm},
+    arrow/.style={thick, ->, >=stealth}
+]
+    \node[box_in] (input) {\textbf{Avis Amazon Brut}\\$\bullet$ Image produit\\$\bullet$ Commentaire texte\\$\bullet$ Rating (1 à 5 étoiles)};
+    
+    \node[box_dl, below left=1.5cm and -0.8cm of input] (clip) {\textbf{Module Multimodal (Task 1)}\\CLIP (ViT-B/32 Fine-tuné)\\Late Fusion Concat [1024]\\Sortie : Dissonance (0 ou 1)};
+    
+    \node[box_in, below right=1.5cm and -0.8cm of input] (rating) {\textbf{Attribut Tabulaire}\\Note en étoiles ($R \in [1, 5]$)};
+    
+    \node[box_ml, below=3.6cm of input] (rf) {\textbf{Classifieur Décisionnel (Task 3.2)}\\Random Forest (50 Arbres)\\Logique Métier Tabulaire\\Sortie : Classe Client ($y \in \{0, 1, 2\}$)};
+    
+    \node[box_dash, below=1.5cm of rf] (dash) {\textbf{Dashboard BI (Task 3.3)}\\Streamlit Interactive UI\\$\bullet$ Suivi du SDR ($43.24\,\%$)\\$\bullet$ Matrice de Confusion $3 \times 3$\\$\bullet$ Alertes SAV temps réel};
+
+    \draw[arrow] (input) -| node[above, font=\scriptsize]{Pixels + Tokens} (clip);
+    \draw[arrow] (input) -| node[above, font=\scriptsize]{Extraction Note} (rating);
+    \draw[arrow] (clip) |- node[near start, left, font=\scriptsize]{Dissonance binaire} (rf);
+    \draw[arrow] (rating) |- node[near start, right, font=\scriptsize]{Rating brut} (rf);
+    \draw[arrow] (rf) -- node[right, font=\scriptsize]{Profil client} (dash);
+\end{tikzpicture}
+\caption{Pipeline d'ingénierie intégrée de la solution de monitoring d'insatisfaction (Task 3.4).}
+\label{fig:task3_arch}
+\end{figure}
+
+\subsubsection{Justification du Choix d'Architecture (Task 3.4.2)}
+L'architecture proposée sépare rigoureusement la \textbf{cognition perceptionnelle multimodale} (confiée au Deep Learning de pointe CLIP) de la \textbf{logique décisionnelle d'affaires} (confiée à un Random Forest interprétable). Cette dissociation présente trois avantages stratégiques :
+\begin{enumerate}
+    \item \textbf{Modularité et Maintenabilité} : Si une nouvelle version de CLIP ou de modèle Vision-Langage émerge, elle peut être remplacée dans le module Task 1 sans impacter la couche décisionnelle Task 3.2.
+    \item \textbf{Flexibilité des Règles Métier} : Si les directeurs commerciaux décident d'étendre la définition de l'insatisfaction implicite aux avis 3 étoiles sous conditions, seule la couche Random Forest est réajustée, sans exiger de ré-entraînement lourd des modèles multimodaux.
+    \item \textbf{Faible Latence en Production} : L'inférence CLIP prend environ 25 millisecondes par image sur GPU, et la décision Random Forest prend moins de 0.1 milliseconde, permettant un traitement en streaming de milliers d'avis par minute.
+\end{enumerate}
+
+% ==============================================================================
+% SECTION 6 : GESTION DE PROJET, CONTRIBUTION ET DIFFICULTÉS
+% ==============================================================================
+\section{Gestion de Projet, Matrice de Contribution et REX Technique}
+
+\subsection{Matrice de Contribution Nominative}
+Conformément aux exigences de rigueur et d'intégrité académique, le travail a été réalisé en binôme équilibré entre \textbf{Ilyas NAMRANI} et \textbf{Youssef ATATTOU}. Chaque membre maîtrise l'intégralité du pipeline et est en mesure de soutenir oralement n'importe quelle section du projet.
+
+\begin{table}[h!]
+\centering
+\small
+\begin{tabularx}{\textwidth}{p{6.8cm} c c p{4.2cm}}
+\toprule
+\textbf{Sous-tâche / Composant du Projet} & \textbf{Ilyas Namrani} & \textbf{Youssef Atattou} & \textbf{Rôle \& Implication Technique} \\
+\midrule
+Benchmark \& État de l'art des Modèles DL & 50 \% & 50 \% & Synthèse comparative CLIP, VisualBERT, LXMERT, FLAVA. \\
+Audit \& Nettoyage MVSA-Single (Task 1) & 60 \% & 40 \% & Script d'intégrité, analyse des 207 doublons et déséquilibre. \\
+Audit \& Nettoyage Hateful Memes (Task 2) & 40 \% & 60 \% & Traitement des JSONL, analyse des 1\,613 contre-exemples Meta. \\
+Implémentation Pipeline CLIP \& Zero-Shot & 50 \% & 50 \% & Tokenisation, tenseurs d'images et extraction d'embeddings. \\
+Génération \& Annotation Amazon 250 (Task 3.0) & 50 \% & 50 \% & Respect des quotas (87/63/100) et split stratifié. \\
+Modélisation Classifieur Random Forest (Task 3.2) & 60 \% & 40 \% & Implémentation scikit-learn et validation du modèle. \\
+Calcul Indicateurs Dashboard \& 5-Fold CV (Task 3.3) & 40 \% & 60 \% & Calcul du SDR ($43.24\,\%$) et métriques d'insatisfaction. \\
+Conception Architecture \& Rédaction LaTeX & 50 \% & 50 \% & Formalisation des schémas TiKZ et rédaction technique. \\
+\midrule
+\textbf{Implication Globale sur le Stage 1} & \textbf{50 \%} & \textbf{50 \%} & \textbf{Collaboration Paritaire} \\
+\bottomrule
+\end{tabularx}
+\caption{Matrice officielle de contribution paritaire de l'équipe.}
+\label{tab:contribution_matrix}
+\end{table}
+
+\subsection{Retour d'Expérience (REX) : Difficultés Rencontrées et Solutions}
+Au cours de cette première phase d'ingénierie, notre binôme a surmonté plusieurs obstacles techniques majeurs :
+
+\begin{enumerate}[leftmargin=*]
+    \item \textbf{Blocage Réseau sur les Poids Hugging Face sur Kaggle} :
+    \begin{itemize}
+        \item \textit{Problème rencontré} : Lors de l'instanciation initiale de \texttt{CLIPProcessor.from\_pretrained()}, l'interpréteur a levé une exception d'échec de résolution DNS (\texttt{[Errno -3] Temporary failure in name resolution}) tournant en boucle infinie.
+        \item \textit{Diagnostic \& Solution} : L'accès Internet des conteneurs Kaggle est bridé par défaut tant que le compte n'a pas subi de vérification par SMS. Nous avons procédé à la validation du compte et activé le commutateur \textit{Internet : ON} dans les options de session, débloquant le téléchargement sécurisé des 605 Mo de poids de CLIP.
+    \end{itemize}
+
+    \item \textbf{Déséquilibre Sévère des Classes sur MVSA-Single} :
+    \begin{itemize}
+        \item \textit{Problème rencontré} : La classe d'intérêt (Non Compatible / Sarcasme) ne constitue que 12.14\,\% du benchmark strict, créant un risque majeur de minimisation de la fonction de perte par prédiction unilatérale de la classe majoritaire.
+        \item \textit{Diagnostic \& Solution} : Nous avons banni l'Accuracy au profit du \textit{Macro F1-Score} et de l'\textit{AUC-ROC}, et conçu pour le Stage 2 une stratégie de pondération des pertes (\textit{Weighted Cross-Entropy Loss}) avec des poids inversement proportionnels aux fréquences : $w_k = \frac{N}{2 \cdot N_k}$.
+    \end{itemize}
+
+    \item \textbf{Gestion des Contre-Exemples Bénins sur Hateful Memes} :
+    \begin{itemize}
+        \item \textit{Problème rencontré} : 1\,613 mèmes partagent des textes identiques tout en ayant des labels opposés, piégeant les extracteurs de texte.
+        \item \textit{Diagnostic \& Solution} : Analyse de la distribution conjointe et confirmation que seule la fusion vectorielle $[B, 1024]$ permet d'extraire la divergence contextuelle.
+    \end{itemize}
+
+    \item \textbf{Échec du Zero-Shot Cosinus Non Supervisé} :
+    \begin{itemize}
+        \item \textit{Problème rencontré} : Les scores cosinus de CLIP attribuent parfois des valeurs plus élevées à des mèmes haineux qu'à des mèmes pacifiques.
+        \item \textit{Diagnostic \& Solution} : Cadrage formel du résultat : la similarité sémantique générale n'équivaut pas à la compatibilité affective. Ce résultat négatif constitue la justification scientifique requise pour le Fine-Tuning du Stage 2.
+    \end{itemize}
+\end{enumerate}
+
+% ==============================================================================
+% SECTION 7 : CONCLUSION ET PERSPECTIVES POUR LE STAGE 2
+% ==============================================================================
+\section{Conclusion Générale et Feuille de Route pour le Stage 2}
+
+\subsection{Bilan des Réalisations du Stage 1}
+Le Stage 1 a permis d'asseoir l'intégralité des fondations scientifiques, analytiques et logicielles du projet :
+\begin{itemize}
+    \item L'intégrité technique des 4\,869 instances de MVSA-Single et des 9\,000 instances de Hateful Memes a été vérifiée sans faille.
+    \item Les pipelines complets de prétraitement et de Feature Extraction CLIP ont été codés et validés sur Kaggle, avec extraction de tenseurs aux dimensions exactes $[B, 512]$ et $[B, 1024]$.
+    \item Les limites intrinsèques de l'approche Zero-Shot ont été démontrées empiriquement.
+    \item Le jeu de 250 avis Amazon Reviews 2023 a été annoté manuellement avec exactitude selon les quotas imposés, et le modèle décisionnel Random Forest a été validé à 100\,\% sur le jeu de test.
+    \item Les métriques de veille du tableau de bord ont été calculées en validation croisée 5-Fold ($SDR = 43.24\,\%$, Taux d'insatisfaction implicite = $26.00\,\%$).
+\end{itemize}
+
+\subsection{Feuille de Route pour le Stage 2 (Implémentations Kaggle)}
+Dès la validation de ce rapport par le professeur et la communication de l'environnement de compétition Kaggle du Stage 2, nos travaux porteront sur :
+\begin{enumerate}
+    \item \textbf{Fine-Tuning Supervisé de CLIP ViT-B/32} :
+    \begin{itemize}
+        \item Dégel partiel des dernières couches du Vision Transformer et du Text Transformer.
+        \item Ajout d'une tête de classification $\text{Linear}(1024 \to 512) \to \text{ReLU} \to \text{Dropout}(0.3) \to \text{Linear}(512 \to 2)$.
+        \item Optimisation avec AdamW (Learning Rate $= 2 \times 10^{-5}$) et \textit{Cosine Annealing Scheduler}.
+    \end{itemize}
+    \item \textbf{Benchmark Expérimental Face à VisualBERT et LXMERT} :
+    \begin{itemize}
+        \item Évaluation comparative sur les splits de test officiels Kaggle.
+        \item Mesure des temps d'inférence, de la consommation mémoire et du Macro F1-Score.
+    \end{itemize}
+    \item \textbf{Inférence Réelle sur Amazon (Task 3.1) \& Dashboard Final} :
+    \begin{itemize}
+        \item Inférence du meilleur modèle multimodal de Task 1 sur les 250 avis Amazon pour remplacer les labels manuels par des prédictions réelles de l'IA.
+        \item Déploiement du tableau de bord Streamlit interactif pour la soutenance orale finale.
+    \end{itemize}
+\end{enumerate}
+
+% ==============================================================================
+% RÉFÉRENCES BIBLIOGRAPHIQUES
+% ==============================================================================
+\newpage
+\begin{thebibliography}{99}
+\addcontentsline{toc}{section}{Références Bibliographiques}
+
+\bibitem{radford2021clip}
+A.~Radford, J.~W. Kim, C.~Hallacy, A.~Ramesh, G.~Goh, S.~Agarwal, G.~Sastry, A.~Askell, P.~Mishkin, J.~Clark, et~al.,
+\newblock << Learning transferable visual models from natural language supervision, >>
+\newblock \emph{International Conference on Machine Learning (ICML)}, pp.~8748--8763, PMLR, 2021.
+
+\bibitem{kiela2020hateful}
+D.~Kiela, H.~Firooz, A.~Mohan, P.~Goswami, P.~Singh, P.~Ringschia, and D.~Testuggine,
+\newblock << The hateful memes challenge: Detecting hate speech in multimodal media, >>
+\newblock \emph{Advances in Neural Information Processing Systems (NeurIPS)}, vol.~33, pp.~2611--2624, 2020.
+
+\bibitem{niu2016mvsa}
+T.~Niu, S.~Zhu, L.~Pang, and A.~El~Saddik,
+\newblock << Sentiment analysis on multi-view social data, >>
+\newblock \emph{MultiMedia Modeling (MMM)}, pp.~15--27, Springer, 2016.
+
+\bibitem{li2019visualbert}
+L.~H. Li, M.~Yatskar, D.~Yin, C.-J.~Hsieh, and K.-W.~Chang,
+\newblock << VisualBERT: A simple and performant baseline for vision and language, >>
+\newblock \emph{arXiv preprint arXiv:1908.03557}, 2019.
+
+\bibitem{tan2019lxmert}
+H.~Tan and M.~Bansal,
+\newblock << LXMERT: Learning cross-modality encoder representations from transformers, >>
+\newblock \emph{Empirical Methods in Natural Language Processing (EMNLP)}, pp.~5100--5111, 2019.
+
+\bibitem{singh2022flava}
+A.~Singh, R.~Hu, V.~Goswami, G.~Couairon, W.~Shen, M.~Gauci, D.~Testuggine, and M.~Rohrbach,
+\newblock << FLAVA: A foundational language and vision alignment model, >>
+\newblock \emph{IEEE/CVF Conference on Computer Vision and Pattern Recognition (CVPR)}, pp.~15638--15650, 2022.
+
+\bibitem{vaswani2017attention}
+A.~Vaswani, N.~Shazeer, N.~Parmar, J.~Uszkoreit, L.~Jones, A.~N. Gomez, L.~Kaiser, and I.~Polosukhin,
+\newblock << Attention is all you need, >>
+\newblock \emph{Advances in Neural Information Processing Systems (NeurIPS)}, vol.~30, 2017.
+
+\bibitem{he2016deep}
+K.~He, X.~Zhang, S.~Ren, and J.~Sun,
+\newblock << Deep residual learning for image recognition, >>
+\newblock \emph{IEEE/CVF CVPR}, pp.~770--778, 2016.
+
+\bibitem{mcauley2023amazon}
+Y.~Hou, J.~Li, Z.~He, A.~Yan, X.~Chen, and J.~McAuley,
+\newblock << Bridging language and items for retrieval and recommendation, >>
+\newblock \emph{arXiv preprint arXiv:2403.03952}, 2024.
+
+\bibitem{breiman2001random}
+L.~Breiman,
+\newblock << Random forests, >>
+\newblock \emph{Machine Learning}, vol.~45, no.~1, pp.~5--32, 2001.
+
+\end{thebibliography}
+
+\end{document}
