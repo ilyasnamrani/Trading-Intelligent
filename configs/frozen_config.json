@@ -1,0 +1,40 @@
+{
+  "project": "QUANT LAB - Trading Intelligent",
+  "variant": "B01 - QQQ (Nasdaq-100) vs SPY",
+  "seed": 42,
+  "initial_capital_usd": 100000.0,
+  "splits": {
+    "train_start": "2018-01-01",
+    "train_end": "2022-12-31",
+    "val_start": "2023-01-01",
+    "val_end": "2024-12-31",
+    "test_start": "2025-01-01",
+    "test_end": "2026-10-31"
+  },
+  "transaction_costs": {
+    "explicit_fee_per_side": 0.0005,
+    "slippage_per_side": 0.0005,
+    "total_nominal_per_side": 0.0010,
+    "total_doubled_per_side": 0.0020
+  },
+  "econometric_d03": {
+    "arima_order": [1, 0, 0],
+    "seasonal_order": [0, 0, 0, 0],
+    "exog": ["r_spy_lag1"]
+  },
+  "risk_d04": {
+    "model": "GARCH(1,1)",
+    "distribution": "Student-t",
+    "nu": 4.04
+  },
+  "strategy_d06": {
+    "calibrated_on": "Validation (2023-2024)",
+    "sigma_target": 0.0200,
+    "var_95_limit": 0.0450,
+    "theta_buy": {
+      "Logistic_L2_Ridge": 0.50,
+      "PyTorch_GRU": 0.49,
+      "Random_Forest": 0.49
+    }
+  }
+}

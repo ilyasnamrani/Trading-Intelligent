@@ -19,9 +19,9 @@
 | **D04 — Module de Risque (GARCH)** | Validé | [Consulter le rapport D04](reports/D04_risque.md) |
 | **D05 — Machine Learning & Deep Learning** | Validé | [Consulter le rapport D05](reports/D05_ml_dl.md) |
 | **D06 — Stratégie & Backtesting** | Validé | [Consulter le rapport D06](reports/D06_backtest.md) |
-| **D07 — Application Web (Streamlit)** | **Actuel (ci-dessous)** | *Affiché sur cette page (`app.py`)* |
-| **D08 — Paper Trading (5 séances)** |  À venir | `reports/D08_paper_trading.md` |
-| **D09 — Reproductibilité & Tests** |  À venir | `tests/` & `pytest` |
+| **D07 — Application Web (Streamlit)** | Validé | [Code `app.py`](app.py) |
+| **D08 — Paper Trading (10 séances)** | Validé | [Consulter le rapport D08](reports/D08_paper_trading.md) |
+| **D09 — Reproductibilité & Tests** | Validé | [Consulter le rapport D09](reports/D09_reproductibilite.md) |
 | **D10 — Rapport Final & Soutenance** |  À venir | `reports/final_report.pdf` |
 
 ---
