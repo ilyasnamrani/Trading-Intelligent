@@ -20,25 +20,26 @@ Le livrable D06 connecte l'ensemble des modules précédents (**D02** données p
 Les règles sont formalisées dans [`src/strategy.py`](../src/strategy.py) et exécutées dans [`src/backtest.py`](../src/backtest.py) :
 
 1. **Horodatage sans fuite temporelle :** Décision calculée après la clôture $t$ (uniquement sur des données $\le t$), exécutée à l'ouverture de la séance suivante $t+1$.
-2. **Capital & Exposition :** Capital initial de **100 000 USD** ; stratégie **Long / Cash uniquement** ($w_t \in [0\%, 100\%]$, aucun emprunt, aucune vente à découvert).
+2. **Capital & Exposition :** Capital initial de **100 000 USD** ; stratégie **Long / Cash uniquement** ($w_t \in [0, 1]$, soit entre 0 % et 100 %, aucun emprunt, aucune vente à découvert).
 3. **Règle d'achat / retour en Cash :**
-   * Si $P(r_{t+1} > 0) \le \theta_{\text{achat}}$ $\rightarrow$ **$w_t = 0\%$ (Cash / USD)** pour préserver le capital et éviter des frais inutiles.
+   * Si $P(r_{t+1} > 0) \le \theta_{\text{achat}}$ $\rightarrow$ **$w_t = 0$ (100 % Cash / USD)** pour préserver le capital et éviter des frais inutiles.
    * Sinon :
-     * **Mode Fixe (Sans GARCH) :** $w_t = 100\%$.
+     * **Mode Fixe (Sans GARCH) :** $w_t = 1$ (100 % investi).
      * **Mode Dynamique (Avec GARCH + VaR) :**
-       * Coupe-circuit VaR : si $\text{VaR}_{95\%, t+1} > 4{,}50\%$, repli tactique en Cash ($w_t = 0\%$).
-       * *Volatility Targeting* : $w_t = \min\left(1{,}0,\ \frac{\sigma_{\text{cible}}}{\hat{\sigma}_{t+1}}\right)$.
+       * Coupe-circuit VaR : si $\text{VaR}_{95, t+1} > 0{,}045$ (4,50 %), repli tactique en Cash ($w_t = 0$).
+       * *Volatility Targeting* :
+         $$w_t = \min\left(1{,}0,\ \frac{\sigma_{\text{cible}}}{\hat{\sigma}_{t+1}}\right)$$
 4. **Coûts de transaction :**
-   * **Scénario nominal :** $0{,}05\%$ frais + $0{,}05\%$ glissement = **$0{,}10\%$ par côté**.
-   * **Scénario de sensibilité :** Coûts doublés = **$0{,}20\%$ par côté** ($0{,}40\%$ aller-retour).
+   * **Scénario nominal :** **0,05 %** frais + **0,05 %** glissement = **0,10 % par côté**.
+   * **Scénario de sensibilité :** Coûts doublés = **0,20 % par côté** (0,40 % aller-retour).
 5. **Calibration stricte sur Validation (2023–2024) :**  
-   Les seuils optimaux retenus sur Validation sont $\theta_{\text{achat}} = 0{,}50$ (`Logistic_L2_Ridge`) et $\theta_{\text{achat}} = 0{,}49$ (`PyTorch_GRU`, `Random_Forest`), avec $\sigma_{\text{cible}} = 2{,}00\%$ et $\text{var\_limit} = 4{,}50\%$.
+   Les seuils optimaux retenus sur Validation sont $\theta_{\text{achat}} = 0{,}50$ (`Logistic_L2_Ridge`) et $\theta_{\text{achat}} = 0{,}49$ (`PyTorch_GRU`, `Random_Forest`), avec $\sigma_{\text{cible}} = 2{,}00$ % (`0.02`) et `var_limit = 4.50 %`.
 
 ---
 
 ## 3. Résultats du Backtest sur le Test Gelé (2025–2026, 477 séances)
 
-*Hypothèse de taux sans risque pour le ratio de Sharpe : $r_f = 0\%$ (rendement excédentaire pur par rapport au Cash).*
+*Hypothèse de taux sans risque pour le ratio de Sharpe : $r_f = 0$ (0 %, rendement excédentaire pur par rapport au Cash).*
 
 ### 3.1 Tableau Comparatif Global (Coûts Nominaux : 0,10 % par côté)
 
