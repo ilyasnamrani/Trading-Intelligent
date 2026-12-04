@@ -4,62 +4,52 @@ Projet : Trading Intelligent - Variante B01 (QQQ vs SPY)
 
 Conformite au cahier des charges :
   - Mode DEMO sans reseau utilisant les fichiers geles locaux.
-  - Mode Live optionnel (telechargement des dernieres seances via yfinance + audit).
+  - Mode Live : telechargement des nouvelles seances reelles apres le 2026-10-30
+    via yfinance + audit/nettoyage automatique + inference avec les modeles geles.
   - Chaque seance produit : date, signal, ordre fictif eventuel, exposition cible,
     etat du portefeuille (Cash + Position) et raison explicite de la decision.
   - Journal exportable au format CSV (data/processed/paper_trading_journal.csv).
-  - Aucun argent reel, aucun secret expose.
 """
 
 import os
 import sys
 import numpy as np
 import pandas as pd
+from scipy import stats as sp_stats
+from arch import arch_model
+from sklearn.preprocessing import StandardScaler
+from sklearn.linear_model import LogisticRegression
+from sklearn.ensemble import RandomForestClassifier
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "models"))
+from data import clean_data, audit_quality, save_audit_record
 from strategy import generate_strategy_weights
+from ml_models import compute_rsi, compute_macd, DATE_TRAIN_END, SEED
+from dl_models import GRUClassifier, build_temporal_splits, train_and_eval_torch_model
 
-FEATURES_PATH = os.path.join("data", "processed", "features.csv")
-GARCH_PATH    = os.path.join("data", "processed", "garch_volatility.csv")
-ML_PREDS_PATH = os.path.join("data", "processed", "ml_predictions.csv")
+RAW_QQQ_PATH   = os.path.join("data", "raw", "QQQ_raw.csv")
+RAW_SPY_PATH   = os.path.join("data", "raw", "SPY_raw.csv")
+FEATURES_PATH  = os.path.join("data", "processed", "features.csv")
+GARCH_PATH     = os.path.join("data", "processed", "garch_volatility.csv")
+ML_PREDS_PATH  = os.path.join("data", "processed", "ml_predictions.csv")
 PAPER_LOG_PATH = os.path.join("data", "processed", "paper_trading_journal.csv")
 
 INITIAL_PAPER_CAPITAL = 100_000.0
 COST_PER_SIDE         = 0.0010  # 0.05% frais + 0.05% glissement
 
 
-def run_paper_trading_simulation(
-    model_name: str = "PyTorch_GRU",
-    n_sessions: int = 10,
-    use_risk_filter: bool = True,
-    theta_buy: float = 0.49,
-    sigma_target: float = 0.0200,
-    var_limit: float = 0.0450,
-    initial_capital: float = INITIAL_PAPER_CAPITAL,
-    export_csv: bool = True,
+def _simulate_from_dataframe(
+    paper_df: pd.DataFrame,
+    prob_col: str,
+    use_risk_filter: bool,
+    theta_buy: float,
+    sigma_target: float,
+    var_limit: float,
+    initial_capital: float,
+    export_csv: bool,
 ) -> tuple:
-    """
-    Simule le Paper Trading sur les `n_sessions` dernieres seances observees
-    (apres le gel des modeles) en mode DEMO reproductible.
-
-    Retourne :
-      (journal_df, summary_dict)
-    """
-    feat_df  = pd.read_csv(FEATURES_PATH, index_col=0, parse_dates=True)
-    garch_df = pd.read_csv(GARCH_PATH, index_col=0, parse_dates=True)
-    ml_df    = pd.read_csv(ML_PREDS_PATH, index_col=0, parse_dates=True)
-
-    merged = ml_df.join(garch_df[["sigma_pred", "var_95", "es_95"]], how="inner")
-    merged = merged.join(feat_df[["close_qqq", "vol_20"]], how="inner")
-    test_df = merged[merged["split"] == "test"].copy()
-
-    n_sessions = max(5, min(int(n_sessions), len(test_df)))
-    paper_df = test_df.iloc[-n_sessions:].copy()
-
-    prob_col = f"prob_{model_name}"
-    if prob_col not in paper_df.columns:
-        raise ValueError(f"Modele '{model_name}' introuvable dans ml_predictions.csv.")
-
+    """Simule les ordres fictifs jour par jour sur paper_df."""
     sig_df = generate_strategy_weights(
         paper_df,
         prob_col=prob_col,
@@ -133,3 +123,163 @@ def run_paper_trading_simulation(
         "export_path": PAPER_LOG_PATH,
     }
     return journal_df, summary
+
+
+def run_paper_trading_simulation(
+    model_name: str = "PyTorch_GRU",
+    n_sessions: int = 10,
+    use_risk_filter: bool = True,
+    theta_buy: float = 0.49,
+    sigma_target: float = 0.0200,
+    var_limit: float = 0.0450,
+    initial_capital: float = INITIAL_PAPER_CAPITAL,
+    export_csv: bool = True,
+) -> tuple:
+    """Mode DEMO hors-ligne sur les `n_sessions` dernieres seances du snapshot gele."""
+    feat_df  = pd.read_csv(FEATURES_PATH, index_col=0, parse_dates=True)
+    garch_df = pd.read_csv(GARCH_PATH, index_col=0, parse_dates=True)
+    ml_df    = pd.read_csv(ML_PREDS_PATH, index_col=0, parse_dates=True)
+
+    merged = ml_df.join(garch_df[["sigma_pred", "var_95", "es_95"]], how="inner")
+    merged = merged.join(feat_df[["close_qqq", "vol_20"]], how="inner")
+    test_df = merged[merged["split"] == "test"].copy()
+
+    n_sessions = max(5, min(int(n_sessions), len(test_df)))
+    paper_df = test_df.iloc[-n_sessions:].copy()
+    prob_col = f"prob_{model_name}"
+    if prob_col not in paper_df.columns:
+        raise ValueError(f"Modele '{model_name}' introuvable dans ml_predictions.csv.")
+
+    return _simulate_from_dataframe(
+        paper_df, prob_col, use_risk_filter, theta_buy, sigma_target, var_limit, initial_capital, export_csv
+    )
+
+
+def run_live_paper_trading(
+    model_name: str = "PyTorch_GRU",
+    n_sessions: int = 10,
+    use_risk_filter: bool = True,
+    theta_buy: float = 0.49,
+    sigma_target: float = 0.0200,
+    var_limit: float = 0.0450,
+    initial_capital: float = INITIAL_PAPER_CAPITAL,
+    export_csv: bool = True,
+) -> tuple:
+    """
+    Mode Live : telecharge les nouvelles seances reelles apres le 2026-10-30,
+    execute l'audit + nettoyage automatique (D02), calcule les features,
+    applique GARCH(1,1) Student-t (D04) et les modeles geles (D05) pour
+    simuler les ordres sur les nouvelles seances reelles.
+    """
+    import yfinance as yf
+
+    qqq_hist = pd.read_csv(RAW_QQQ_PATH, index_col=0, parse_dates=True)
+    spy_hist = pd.read_csv(RAW_SPY_PATH, index_col=0, parse_dates=True)
+    last_hist_date = qqq_hist.index.max()
+
+    qqq_new = yf.download("QQQ", start="2026-10-31", auto_adjust=True, progress=False)
+    spy_new = yf.download("SPY", start="2026-10-31", auto_adjust=True, progress=False)
+    if isinstance(qqq_new.columns, pd.MultiIndex):
+        qqq_new.columns = qqq_new.columns.get_level_values(0)
+    if isinstance(spy_new.columns, pd.MultiIndex):
+        spy_new.columns = spy_new.columns.get_level_values(0)
+
+    if qqq_new.empty or spy_new.empty:
+        raise ValueError("Aucune nouvelle donnee disponible via Yahoo Finance.")
+
+    # Audit & Nettoyage automatique des nouvelles donnees (D02)
+    rep_q = audit_quality(qqq_new, "QQQ_LIVE")
+    rep_s = audit_quality(spy_new, "SPY_LIVE")
+    save_audit_record({"QQQ": rep_q, "SPY": rep_s}, source="paper_trading_live")
+
+    qqq_all = clean_data(pd.concat([qqq_hist, qqq_new]), "QQQ")
+    spy_all = clean_data(pd.concat([spy_hist, spy_new]), "SPY")
+
+    # Construction des 11 features sans fuite temporelle
+    df = pd.DataFrame(index=qqq_all.index)
+    df["close_qqq"]  = qqq_all["Close"]
+    df["close_spy"]  = spy_all["Close"].reindex(qqq_all.index, method="ffill")
+    df["r_qqq"]      = np.log(df["close_qqq"] / df["close_qqq"].shift(1))
+    df["r_spy"]      = np.log(df["close_spy"] / df["close_spy"].shift(1))
+    df["r_qqq_lag1"] = df["r_qqq"].shift(1)
+    df["r_qqq_lag2"] = df["r_qqq"].shift(2)
+    df["r_qqq_lag5"] = df["r_qqq"].shift(5)
+    df["r_spy_lag1"] = df["r_spy"].shift(1)
+    df["vol_20"]     = df["r_qqq"].rolling(20).std()
+    df["rsi_14"]     = compute_rsi(df["close_qqq"], 14)
+    df["sma_ratio"]  = df["close_qqq"] / df["close_qqq"].rolling(20).mean() - 1.0
+    _, _, macd_h     = compute_macd(df["close_qqq"])
+    df["macd_diff"]  = macd_h
+    df["r_actual"]   = df["r_qqq"].shift(-1).fillna(0.0)  # 0.0 pour la derniere seance non cloturee
+
+    # GARCH(1,1) Student-t sur toute la serie filtree
+    r_series = df["r_qqq"].dropna() * 100.0
+    am = arch_model(r_series, mean="Constant", vol="Garch", p=1, q=1, dist="t")
+    res_g = am.fit(disp="off", show_warning=False)
+    nu = float(res_g.params["nu"])
+    mu = float(res_g.params["mu"]) / 100.0
+    q_05 = sp_stats.t.ppf(0.05, df=nu)
+    df["sigma_pred"] = (res_g.conditional_volatility / 100.0).reindex(df.index).fillna(df["vol_20"])
+    df["garch_vol"]  = df["sigma_pred"]
+    df["var_95"]     = -(mu + q_05 * df["sigma_pred"])
+
+    feature_cols = [
+        "r_qqq", "r_qqq_lag1", "r_qqq_lag2", "r_qqq_lag5",
+        "r_spy", "r_spy_lag1", "vol_20", "garch_vol",
+        "rsi_14", "sma_ratio", "macd_diff",
+    ]
+    df = df.dropna(subset=feature_cols).copy()
+    df["target_direction"] = (df["r_actual"] > 0).astype(int)
+
+    # Entrainement gele STRICTEMENT sur Train (<= 2022-12-31)
+    train_df = df.loc[:DATE_TRAIN_END]
+    live_df  = df.loc[df.index > last_hist_date].copy()
+    if live_df.empty:
+        raise ValueError("Pas de nouvelles seances apres le 2026-10-30.")
+
+    scaler = StandardScaler()
+    X_tr = scaler.fit_transform(train_df[feature_cols])
+    y_tr = train_df["target_direction"].values
+    X_lv = scaler.transform(live_df[feature_cols])
+
+    if model_name == "Logistic_L2_Ridge":
+        clf = LogisticRegression(penalty="l2", C=0.1, solver="lbfgs", random_state=SEED, max_iter=500)
+        clf.fit(X_tr, y_tr)
+        probs = clf.predict_proba(X_lv)[:, 1]
+    elif model_name == "Random_Forest":
+        clf = RandomForestClassifier(n_estimators=150, max_depth=4, min_samples_split=10,
+                                     max_features="sqrt", random_state=SEED, n_jobs=-1)
+        clf.fit(X_tr, y_tr)
+        probs = clf.predict_proba(X_lv)[:, 1]
+    else:
+        # PyTorch GRU (sequence sur les 10 derniers jours)
+        import torch
+        val_df = df.loc[(df.index > DATE_TRAIN_END) & (df.index <= "2024-12-31")]
+        X_v = scaler.transform(val_df[feature_cols])
+        splits_tmp = {
+            "X_train": X_tr, "y_train": y_tr,
+            "X_val": X_v,    "y_val": val_df["target_direction"].values,
+            "X_test": X_lv,  "y_test": live_df["target_direction"].values,
+        }
+        # Reutiliser la fin de l'historique avant live_df pour la fenetre de 10j
+        pre_live = scaler.transform(df.loc[df.index <= last_hist_date, feature_cols].iloc[-9:])
+        X_cat = np.vstack([pre_live, X_lv])
+        y_cat = np.concatenate([np.zeros(9), live_df["target_direction"].values])
+        seq_data = build_temporal_splits(splits_tmp, window=10)
+        # Remplacer X_te par les sequences completes du live
+        from dl_models import create_sequences
+        X_lv_seq, _ = create_sequences(X_cat, y_cat, window=10)
+        seq_data["X_te"] = X_lv_seq
+        seq_data["y_te"] = live_df["target_direction"].values
+        net = GRUClassifier(len(feature_cols), hidden_dim=32, num_layers=2, dropout=0.3)
+        _, rt, _ = train_and_eval_torch_model(net, seq_data, "PyTorch_GRU")
+        probs = rt["y_prob"]
+
+    prob_col = f"prob_{model_name}"
+    live_df[prob_col] = probs
+    n_sess = max(5, min(int(n_sessions), len(live_df)))
+    paper_live = live_df.iloc[-n_sess:].copy()
+
+    return _simulate_from_dataframe(
+        paper_live, prob_col, use_risk_filter, theta_buy, sigma_target, var_limit, initial_capital, export_csv
+    )

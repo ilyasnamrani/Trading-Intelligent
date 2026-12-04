@@ -30,7 +30,7 @@ from backtest import (
     run_simulation, compute_backtest_metrics, evaluate_volatility_regimes,
     INITIAL_CAPITAL, COST_NOMINAL, COST_DOUBLED
 )
-from paper import run_paper_trading_simulation
+from paper import run_paper_trading_simulation, run_live_paper_trading
 
 # ─── CONFIGURATION STREAMLIT ─────────────────────────────────────────────────
 st.set_page_config(
@@ -321,33 +321,35 @@ elif page == "05 — Backtesting":
 # ═══════════════════════════════════════════════════════════════════════════════
 elif page == "06 — Paper Trading":
     st.header("06 — Paper Trading : Simulation sur Nouvelles Séances Réelles")
-    if demo_mode:
-        st.info(
-            "**Mode DEMO hors-ligne actif :** simulation reproductible sur les dernières séances observées "
-            "du snapshot gelé (aucun argent réel, aucune clé API exposée)."
-        )
-    else:
-        try:
-            import yfinance as yf
-            live_q = yf.download("QQQ", start="2026-10-31", progress=False, auto_adjust=True)
-            if live_q.empty:
-                st.warning(
-                    "Aucune nouvelle séance disponible via Yahoo Finance après le 2026-10-30. "
-                    "Basculement automatique sur le Mode DEMO gelé (conforme au cahier des charges)."
-                )
-            else:
-                st.success(f"{len(live_q)} nouvelle(s) séance(s) détectée(s) en direct via Yahoo Finance.")
-        except Exception as e:
-            st.warning(f"API Yahoo Finance indisponible ({e}). Basculement automatique sur le Mode DEMO gelé.")
 
     p1, p2, p3 = st.columns(3)
     pt_model = p1.selectbox("Modèle gelé", ["PyTorch_GRU", "Random_Forest", "Logistic_L2_Ridge"])
     n_sess   = p2.slider("Nombre de séances simulées (min. 5)", 5, 30, 10)
     pt_garch = p3.checkbox("Appliquer contrôle du risque GARCH + VaR", value=True)
 
-    journal_pt, summary_pt = run_paper_trading_simulation(
-        model_name=pt_model, n_sessions=n_sess, use_risk_filter=pt_garch, export_csv=True
-    )
+    if demo_mode:
+        st.info(
+            "**Mode DEMO hors-ligne actif :** simulation reproductible sur les dernières séances observées "
+            "du snapshot gelé (aucun argent réel, aucune clé API exposée)."
+        )
+        journal_pt, summary_pt = run_paper_trading_simulation(
+            model_name=pt_model, n_sessions=n_sess, use_risk_filter=pt_garch, export_csv=True
+        )
+    else:
+        try:
+            with st.spinner("Téléchargement des nouvelles séances Yahoo Finance, audit et inférence en cours..."):
+                journal_pt, summary_pt = run_live_paper_trading(
+                    model_name=pt_model, n_sessions=n_sess, use_risk_filter=pt_garch, export_csv=True
+                )
+            st.success(
+                f"Mode Live actif : **{summary_pt['nb_seances']} nouvelles séances réelles** "
+                f"simulées du {journal_pt['Date'].iloc[0]} au {journal_pt['Date'].iloc[-1]} !"
+            )
+        except Exception as e:
+            st.warning(f"Mode Live indisponible ({e}). Basculement automatique sur le Mode DEMO gelé.")
+            journal_pt, summary_pt = run_paper_trading_simulation(
+                model_name=pt_model, n_sessions=n_sess, use_risk_filter=pt_garch, export_csv=True
+            )
 
     k1, k2, k3, k4 = st.columns(4)
     k1.metric("Séances documentées", summary_pt["nb_seances"])
