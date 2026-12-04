@@ -24,7 +24,7 @@ import streamlit as st
 import matplotlib.pyplot as plt
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "src"))
-from data import ingest_and_audit, build_features, AUDIT_LOG_PATH
+from data import ingest_and_audit, audit_quality, save_audit_record, clean_data, build_features, AUDIT_LOG_PATH
 from strategy import generate_strategy_weights, calibrate_strategy_on_validation
 from backtest import (
     run_simulation, compute_backtest_metrics, evaluate_volatility_regimes,
@@ -94,32 +94,65 @@ feat_df, garch_df, ml_df, qqq_raw, spy_raw = load_all_data()
 # ═══════════════════════════════════════════════════════════════════════════════
 if page == "01 — Market Data":
     st.header("01 — Market Data : Ingestion, Qualité & Provenance")
+
+    raw_disp_qqq = qqq_raw.copy()
+    raw_disp_spy = spy_raw.copy()
+    feat_disp    = feat_df.copy()
+
+    if not demo_mode:
+        try:
+            import yfinance as yf
+            live_q = yf.download("QQQ", start="2026-10-31", auto_adjust=True, progress=False)
+            live_s = yf.download("SPY", start="2026-10-31", auto_adjust=True, progress=False)
+            if isinstance(live_q.columns, pd.MultiIndex):
+                live_q.columns = live_q.columns.get_level_values(0)
+            if isinstance(live_s.columns, pd.MultiIndex):
+                live_s.columns = live_s.columns.get_level_values(0)
+            if not live_q.empty and not live_s.empty:
+                raw_disp_qqq = clean_data(pd.concat([qqq_raw, live_q]), "QQQ")
+                raw_disp_spy = clean_data(pd.concat([spy_raw, live_s]), "SPY")
+                # Calculer les rendements a jour en memoire sans ecraser le snapshot gele
+                tmp_feat = pd.DataFrame(index=raw_disp_qqq.index)
+                tmp_feat["close_qqq"] = raw_disp_qqq["Close"]
+                tmp_feat["close_spy"] = raw_disp_spy["Close"].reindex(raw_disp_qqq.index, method="ffill")
+                tmp_feat["r_qqq"] = np.log(tmp_feat["close_qqq"] / tmp_feat["close_qqq"].shift(1))
+                tmp_feat["r_spy"] = np.log(tmp_feat["close_spy"] / tmp_feat["close_spy"].shift(1))
+                feat_disp = tmp_feat.dropna()
+                st.success(
+                    f"Mode Live : **{len(live_q)} nouvelle(s) séance(s)** ajoutée(s) et nettoyée(s) "
+                    f"(jusqu'au {raw_disp_qqq.index.max().strftime('%Y-%m-%d')})."
+                )
+        except Exception as e:
+            st.warning(f"Mode Live indisponible ({e}). Affichage du snapshot gelé.")
+
     st.markdown(
-        "**Source :** Yahoo Finance (`yfinance`, prix ajustés dividendes/splits) | "
-        "**Fréquence :** Journalière | **Période :** 2018-01-02 → 2026-10-30"
+        f"**Source :** Yahoo Finance (`yfinance`, prix ajustés dividendes/splits) | "
+        f"**Fréquence :** Journalière | **Période affichée :** {raw_disp_qqq.index.min().strftime('%Y-%m-%d')} → {raw_disp_qqq.index.max().strftime('%Y-%m-%d')}"
     )
 
     col1, col2, col3 = st.columns([1, 1, 2])
     with col1:
         ticker = st.selectbox("Actif à explorer", ["QQQ (Actif principal B01)", "SPY (Benchmark S&P 500)"])
     with col2:
-        min_d, max_d = feat_df.index.min().date(), feat_df.index.max().date()
+        min_d, max_d = feat_disp.index.min().date(), feat_disp.index.max().date()
         start_d = st.date_input("Date de début", value=min_d, min_value=min_d, max_value=max_d)
     with col3:
         end_d = st.date_input("Date de fin", value=max_d, min_value=min_d, max_value=max_d)
 
-    if st.button("🔄 Exécuter Audit & Nettoyage Contrôlé (`ingest_and_audit`)"):
+    if st.button("🔄 Exécuter Audit & Nettoyage Contrôlé (`audit_quality` + `clean_data`)"):
         with st.spinner("Audit qualité et nettoyage en cours..."):
-            qqq_c, spy_c, reports = ingest_and_audit(
-                force_download=(not demo_mode),
+            rep_q = audit_quality(raw_disp_qqq, "QQQ")
+            rep_s = audit_quality(raw_disp_spy, "SPY")
+            save_audit_record(
+                {"QQQ": rep_q, "SPY": rep_s},
                 source="streamlit_demo" if demo_mode else "streamlit_live"
             )
-            st.success("Audit exécuté et journalisé dans `data/processed/audit_history.json` !")
-            st.json(reports)
+            st.success("Audit exécuté sur les données affichées et journalisé dans `data/processed/audit_history.json` !")
+            st.json({"QQQ": rep_q, "SPY": rep_s})
 
-    raw_sel = qqq_raw if "QQQ" in ticker else spy_raw
+    raw_sel = raw_disp_qqq if "QQQ" in ticker else raw_disp_spy
     sub = raw_sel.loc[str(start_d):str(end_d)]
-    sub_feat = feat_df.loc[str(start_d):str(end_d)]
+    sub_feat = feat_disp.loc[str(start_d):str(end_d)]
 
     m1, m2, m3, m4 = st.columns(4)
     m1.metric("Séances affichées", len(sub))

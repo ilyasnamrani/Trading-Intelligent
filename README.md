@@ -22,7 +22,7 @@
 | **D07 — Application Web (Streamlit)** | Validé | [Code `app.py`](app.py) |
 | **D08 — Paper Trading (10 séances)** | Validé | [Consulter le rapport D08](reports/D08_paper_trading.md) |
 | **D09 — Reproductibilité & Tests** | Validé | [Consulter le rapport D09](reports/D09_reproductibilite.md) |
-| **D10 — Rapport Final & Soutenance** |  À venir | `reports/final_report.pdf` |
+| **D10 — Rapport Final & Soutenance** | Validé | [Rapport Final](reports/D10_rapport_final.md) · [Synthèse 1 page](reports/D10_synthese_executive.md) · [Slides & Démo](reports/D10_presentation_slides.md) |
 
 ---
 
