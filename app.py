@@ -321,10 +321,24 @@ elif page == "05 — Backtesting":
 # ═══════════════════════════════════════════════════════════════════════════════
 elif page == "06 — Paper Trading":
     st.header("06 — Paper Trading : Simulation sur Nouvelles Séances Réelles")
-    st.markdown(
-        "Simulation hors-ligne reproductible (mode DEMO) ou sur nouvelles séances observées après gel de la stratégie. "
-        "Aucun argent réel, aucune clé API exposée."
-    )
+    if demo_mode:
+        st.info(
+            "**Mode DEMO hors-ligne actif :** simulation reproductible sur les dernières séances observées "
+            "du snapshot gelé (aucun argent réel, aucune clé API exposée)."
+        )
+    else:
+        try:
+            import yfinance as yf
+            live_q = yf.download("QQQ", start="2026-10-31", progress=False, auto_adjust=True)
+            if live_q.empty:
+                st.warning(
+                    "Aucune nouvelle séance disponible via Yahoo Finance après le 2026-10-30. "
+                    "Basculement automatique sur le Mode DEMO gelé (conforme au cahier des charges)."
+                )
+            else:
+                st.success(f"{len(live_q)} nouvelle(s) séance(s) détectée(s) en direct via Yahoo Finance.")
+        except Exception as e:
+            st.warning(f"API Yahoo Finance indisponible ({e}). Basculement automatique sur le Mode DEMO gelé.")
 
     p1, p2, p3 = st.columns(3)
     pt_model = p1.selectbox("Modèle gelé", ["PyTorch_GRU", "Random_Forest", "Logistic_L2_Ridge"])
