@@ -201,10 +201,10 @@ elif page == "03 — Risk Management":
     st.header("03 — Risk Management : Volatilité GARCH(1,1), VaR & Expected Shortfall")
 
     c1, c2, c3, c4 = st.columns(4)
-    c1.metric("Distribution retenue", "Student-t (ν = 4.04)", "BIC 4872.91 vs 5113.17")
+    c1.metric("Distribution retenue", "Student-t", "ν = 4.04 | BIC 4872.91")
     c2.metric("Volatilité moyenne GARCH", f"{garch_df['sigma_pred'].mean()*100:.2f} % / j", "≈ 27.9 % / an")
     c3.metric("VaR 95% moyenne", f"{garch_df['var_95'].mean()*100:.2f} %", f"ES 95% = {garch_df['es_95'].mean()*100:.2f} %")
-    c4.metric("VaR 99% (Kupiec)", "VALIDÉE (p = 0.751)", "0.90 % obs. vs 1.0 %")
+    c4.metric("VaR 99% (Kupiec)", "VALIDÉE", "p = 0.751 (0.90% obs.)")
 
     st.subheader("Volatilité Conditionnelle Prévue vs Seuils de VaR (95% & 99%)")
     chart_df = pd.DataFrame({
