@@ -191,6 +191,8 @@ def evaluate_volatility_regimes(df: pd.DataFrame, sim_fixed: pd.DataFrame, sim_g
         for strat_label, sim in [("Sizing Fixe (Sans GARCH)", sim_fixed), ("Sizing Dynamique (Avec GARCH)", sim_garch)]:
             sub_rets = sim["ret"].values[mask]
             n = len(sub_rets)
+            if n == 0:
+                continue
             ann_ret = float(((np.prod(1.0 + sub_rets)) ** (252.0 / max(n, 1)) - 1.0) * 100.0)
             ann_vol = float(np.std(sub_rets, ddof=1) * np.sqrt(252.0) * 100.0) if n > 1 else 0.0
             sharpe  = float((np.mean(sub_rets) / np.std(sub_rets, ddof=1)) * np.sqrt(252.0)) if np.std(sub_rets, ddof=1) > 1e-12 else 0.0

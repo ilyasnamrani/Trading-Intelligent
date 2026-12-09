@@ -12,7 +12,7 @@ import pandas as pd
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 from strategy import generate_strategy_weights, generate_regression_strategy_weights
-from backtest import run_simulation, INITIAL_CAPITAL, COST_NOMINAL
+from backtest import run_simulation, evaluate_volatility_regimes, INITIAL_CAPITAL, COST_NOMINAL
 
 
 def test_exposure_bounds_long_cash_only():
@@ -63,3 +63,12 @@ def test_regression_strategy_bounds_and_cutoff():
     assert res["weight"].iloc[1] == 1.0   # 0.02 / 0.01 = 2.0 -> clipped to 1.0
     assert res["weight"].iloc[2] == 0.0   # VaR circuit breaker -> Cash
     assert np.isclose(res["weight"].iloc[3], 0.5, atol=1e-6)  # 0.02 / 0.04 = 0.5
+
+
+def test_evaluate_volatility_regimes_small_df():
+    dates = pd.date_range("2025-01-01", periods=6, freq="B")
+    df = pd.DataFrame({"vol_20": [0.01] * 6, "r_actual": [0.002] * 6}, index=dates)
+    w = pd.DataFrame({"weight": [1.0] * 6, "reason": ["BH"] * 6}, index=dates)
+    sim, _ = run_simulation(df, w)
+    reg_tbl = evaluate_volatility_regimes(df, sim, sim)
+    assert len(reg_tbl) >= 2

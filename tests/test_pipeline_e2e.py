@@ -60,6 +60,13 @@ def test_paper_trading_minimum_sessions():
     assert (journal["Exposition_Cible_%"] >= 0.0).all()
     assert (journal["Exposition_Cible_%"] <= 100.0).all()
 
+    journal_reg, summary_reg = run_paper_trading_simulation(
+        model_name="PyTorch_LSTM_Reg", n_sessions=10, export_csv=False
+    )
+    assert len(journal_reg) >= 5
+    assert "Rendement_Prevu_%" in journal_reg.columns
+    assert summary_reg["capital_final"] > 0
+
 
 def test_security_and_frozen_config():
     assert not os.path.exists(".env"), "Le fichier .env ne doit pas exister dans le depot."

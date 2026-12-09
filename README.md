@@ -43,9 +43,17 @@ streamlit run app.py
 
 | Espace | Fonctions visibles et vérifiables | Modules connectés |
 | :--- | :--- | :--- |
-| **01 — Market Data** | Sélection QQQ/SPY et période, bouton d'audit & nettoyage contrôlé (`ingest_and_audit()`), prix/volume/rendements, journal d'audit JSON. | [`src/data.py`](src/data.py) |
-| **02 — Model Laboratory** | Comparatif Baselines, Économétrie (`ARIMA`/`SARIMAX`), 12 modèles ML & 4 modèles PyTorch DL, prévisions datées. | [`src/models/econometric.py`](src/models/econometric.py), [`src/models/ml_models.py`](src/models/ml_models.py) |
+| **01 — Market Data** | Sélection QQQ/SPY ou **dépôt de données personnalisées (CSV/Excel)** en Mode Expert, audit & nettoyage (`ingest_and_audit()`), prix/volume/rendements, journal d'audit JSON. | [`src/data.py`](src/data.py), [`src/custom_data.py`](src/custom_data.py) |
+| **02 — Model Laboratory** | Économétrie (`ARIMA`/`SARIMAX`), **Classification** (12 ML + 4 PyTorch DL), **Régression sur rendement continu** (10 ML + 4 PyTorch DL), **Ré-entraînement périodique Walk-Forward** (21 séances), prévisions datées. | [`src/models/econometric.py`](src/models/econometric.py), [`src/models/ml_models.py`](src/models/ml_models.py), [`src/retraining.py`](src/retraining.py) |
 | **03 — Risk Management** | Volatilité conditionnelle GARCH(1,1) Student-t, VaR 95%/99%, Expected Shortfall, test Kupiec (p=0.751). | [`src/risk.py`](src/risk.py) |
-| **04 — Trading Strategy** | Règle explicite écrite, réglage interactif `theta_buy` / `sigma_target` / `var_limit`, signal daté et motif, option Cash. | [`src/strategy.py`](src/strategy.py) |
-| **05 — Backtesting** | Simulation 100 000 $, coûts 0.10% ou 0.20%, courbes vs Buy & Hold QQQ/SPY, régimes calme vs agité (B01), export CSV. | [`src/backtest.py`](src/backtest.py) |
-| **06 — Paper Trading** | Simulation sur 5 à 30 séances récentes (mode DEMO), ordres fictifs datés, état du portefeuille et export CSV. | [`src/paper.py`](src/paper.py) |
+| **04 — Trading Strategy** | Règle explicite écrite (Classification ou Régression), champions dédiés, réglage interactif des seuils, signal daté et motif, option Cash. | [`src/strategy.py`](src/strategy.py) |
+| **05 — Backtesting** | Simulation 100 000 $, coûts 0.10% ou 0.20%, courbes vs Buy & Hold, régimes calme vs agité (B01), export CSV. | [`src/backtest.py`](src/backtest.py) |
+| **06 — Paper Trading** | Simulation sur 5 à 30 séances récentes (DEMO, Live ou données perso), champions Classification/Régression, suivi de ré-entraînement, export CSV. | [`src/paper.py`](src/paper.py) |
+
+---
+
+## 3. Les 3 Modes Utilisateurs ([`src/ui_modes.py`](src/ui_modes.py))
+
+* **🌱 Mode Débutant :** Interface sans jargon financier (profils *Prudent / Équilibré / Dynamique*, météo du marché, montants concrets en `$`, tableau simplifié et glossaire).
+* **🧭 Mode Intermédiaire :** Accès aux 6 espaces avec encadrés pédagogiques expliquant les métriques (`Hit Ratio`, `RMSE`, `GARCH`, `VaR`, `ES`, `Sharpe`, `Max Drawdown`).
+* **🔬 Mode Expert :** Dépôt de données personnalisées (`CSV/Excel`), mapping de colonnes, variables explicatives additionnelles et contrôle complet des paramètres.
