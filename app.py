@@ -154,6 +154,8 @@ with st.sidebar:
                     f"+{live_bundle['new_sessions_count']} séances)"
                 )
             else:
+                # Ne pas conserver un echec transitoire en cache pendant 30 min
+                get_live_market_data.clear()
                 st.warning(f"Live indisponible ({live_bundle.get('reason', 'hors-ligne')}). Repli sur snapshot gelé.")
             if st.button("Actualiser les données LIVE", use_container_width=True):
                 get_live_market_data.clear()
@@ -510,9 +512,9 @@ if page == "01 — Market Data":
             ticker = st.selectbox("Actif à explorer", ["QQQ (Actif principal B01)", "SPY (Benchmark S&P 500)"])
         with col2:
             min_d, max_d = feat_disp.index.min().date(), feat_disp.index.max().date()
-            start_d = st.date_input("Date de début", value=min_d, min_value=min_d, max_value=max_d)
+            start_d = st.date_input("Date de début", value=min_d, min_value=min_d, max_value=max_d, key=f"start_d_{min_d}_{max_d}")
         with col3:
-            end_d = st.date_input("Date de fin", value=max_d, min_value=min_d, max_value=max_d)
+            end_d = st.date_input("Date de fin", value=max_d, min_value=min_d, max_value=max_d, key=f"end_d_{min_d}_{max_d}")
 
         if st.button("Exécuter Audit & Nettoyage Contrôlé (`audit_quality` + `clean_data`)"):
             with st.spinner("Audit qualité et nettoyage en cours..."):

@@ -5,8 +5,10 @@ et le nettoyage D02, met a jour GARCH(1,1) Student-t (D04) et prolonge les
 previsions des champions Classification & Regression jusqu'a la derniere seance.
 """
 
+import json
 import os
 import sys
+import urllib.request
 import warnings
 import numpy as np
 import pandas as pd
@@ -47,12 +49,99 @@ def _normalize_yf_df(df: pd.DataFrame) -> pd.DataFrame:
     return out
 
 
+def _fetch_yahoo_v8_chart(ticker: str, start_ts: pd.Timestamp) -> pd.DataFrame:
+    """
+    Telecharge directement les bougies journalieres via l'API JSON v8 de Yahoo Finance
+    (beaucoup plus rapide et fiable que yfinance seul sur la derniere seance live).
+    """
+    p1 = int(pd.Timestamp(start_ts).timestamp()) - 2 * 86400
+    p2 = int(pd.Timestamp.utcnow().timestamp()) + 2 * 86400
+    last_err = None
+    for host in ("query1.finance.yahoo.com", "query2.finance.yahoo.com"):
+        url = (
+            f"https://{host}/v8/finance/chart/{ticker}"
+            f"?period1={p1}&period2={p2}&interval=1d&includeAdjustedClose=true"
+        )
+        req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
+        try:
+            with urllib.request.urlopen(req, timeout=10) as resp:
+                payload = json.loads(resp.read().decode("utf-8"))
+            res = payload["chart"]["result"][0]
+            ts = res.get("timestamp") or []
+            if not ts:
+                continue
+            q = res["indicators"]["quote"][0]
+            adj_list = res["indicators"].get("adjclose", [{}])
+            adj = adj_list[0].get("adjclose") if adj_list else None
+
+            close_s = pd.Series(q.get("close"), dtype="float64")
+            if adj is not None and len(adj) == len(close_s):
+                adj_s = pd.Series(adj, dtype="float64")
+                close_final = adj_s.combine_first(close_s)
+            else:
+                close_final = close_s
+
+            dates = (
+                pd.to_datetime(ts, unit="s", utc=True)
+                .tz_convert("America/New_York")
+                .normalize()
+                .tz_localize(None)
+            )
+            df = pd.DataFrame({
+                "Open": pd.Series(q.get("open"), dtype="float64").values,
+                "High": pd.Series(q.get("high"), dtype="float64").values,
+                "Low": pd.Series(q.get("low"), dtype="float64").values,
+                "Close": close_final.values,
+                "Volume": pd.Series(q.get("volume"), dtype="float64").fillna(0).values,
+            }, index=dates)
+            df = df.dropna(subset=["Close"])
+            for col in ("Open", "High", "Low"):
+                df[col] = df[col].fillna(df["Close"])
+            df = df[~df.index.duplicated(keep="last")].sort_index()
+            if not df.empty:
+                return df
+        except Exception as exc:
+            last_err = exc
+    if last_err is not None:
+        raise RuntimeError(f"Yahoo chart v8 ({ticker}): {last_err}")
+    return pd.DataFrame()
+
+
+def _fetch_single_ticker_resilient(ticker: str, start_ts: pd.Timestamp) -> pd.DataFrame:
+    """Telecharge un ticker via Yahoo v8 puis repli sur yfinance avec date de fin explicite."""
+    errors = []
+    try:
+        df = _fetch_yahoo_v8_chart(ticker, start_ts)
+        if not df.empty:
+            return df
+    except Exception as exc:
+        errors.append(str(exc))
+
+    try:
+        import yfinance as yf
+        start_str = pd.Timestamp(start_ts).strftime("%Y-%m-%d")
+        end_str = (pd.Timestamp.now("UTC").tz_localize(None) + pd.Timedelta(days=2)).strftime("%Y-%m-%d")
+        df_h = _normalize_yf_df(yf.Ticker(ticker).history(start=start_str, end=end_str, auto_adjust=True))
+        if not df_h.empty:
+            return df_h.dropna(subset=["Close"])
+        df_d = _normalize_yf_df(yf.download(ticker, start=start_str, end=end_str, auto_adjust=True, progress=False))
+        if not df_d.empty:
+            return df_d.dropna(subset=["Close"])
+    except Exception as exc:
+        errors.append(f"yfinance ({ticker}): {exc}")
+
+    if errors:
+        raise RuntimeError(" | ".join(errors))
+    return pd.DataFrame()
+
+
 def fetch_yahoo_live_updates(last_hist_date: pd.Timestamp) -> tuple:
     """Telecharge les nouvelles seances QQQ et SPY depuis `last_hist_date`."""
-    import yfinance as yf
-    start_str = last_hist_date.strftime("%Y-%m-%d")
-    live_q = _normalize_yf_df(yf.download("QQQ", start=start_str, auto_adjust=True, progress=False))
-    live_s = _normalize_yf_df(yf.download("SPY", start=start_str, auto_adjust=True, progress=False))
+    live_q = _fetch_single_ticker_resilient("QQQ", last_hist_date)
+    try:
+        live_s = _fetch_single_ticker_resilient("SPY", last_hist_date)
+    except Exception:
+        live_s = pd.DataFrame()
     return live_q, live_s
 
 
@@ -75,7 +164,7 @@ def build_live_bundle_from_frames(
     new_q = live_q[live_q.index > last_hist_date] if not live_q.empty else pd.DataFrame()
     new_s = live_s[live_s.index > last_hist_date] if not live_s.empty else pd.DataFrame()
 
-    if new_q.empty or new_s.empty:
+    if new_q.empty:
         return {
             "live_ok": False,
             "reason": "Aucune nouvelle séance clôturée depuis le snapshot gelé.",
@@ -90,11 +179,14 @@ def build_live_bundle_from_frames(
 
     if log_audit:
         rep_q = audit_quality(new_q, "QQQ_LIVE")
-        rep_s = audit_quality(new_s, "SPY_LIVE")
-        save_audit_record({"QQQ": rep_q, "SPY": rep_s}, source="streamlit_live_auto")
+        if not new_s.empty:
+            rep_s = audit_quality(new_s, "SPY_LIVE")
+            save_audit_record({"QQQ": rep_q, "SPY": rep_s}, source="streamlit_live_auto")
+        else:
+            save_audit_record({"QQQ": rep_q}, source="streamlit_live_auto")
 
     qqq_all = clean_data(pd.concat([qqq_hist, new_q]), "QQQ")
-    spy_all = clean_data(pd.concat([spy_hist, new_s]), "SPY")
+    spy_all = clean_data(pd.concat([spy_hist, new_s]) if not new_s.empty else spy_hist, "SPY")
 
     # Construction des 11 features jusqu'a la derniere seance live incluse
     df = pd.DataFrame(index=qqq_all.index)
