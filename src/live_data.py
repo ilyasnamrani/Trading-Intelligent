@@ -15,7 +15,7 @@ import pandas as pd
 from scipy import stats as sp_stats
 from arch import arch_model
 from sklearn.preprocessing import StandardScaler
-from sklearn.linear_model import LogisticRegression, Lasso
+from sklearn.linear_model import Lasso
 from sklearn.ensemble import RandomForestClassifier
 from sklearn.tree import DecisionTreeRegressor
 
@@ -23,7 +23,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "models"))
 
 from data import clean_data, audit_quality, save_audit_record
-from ml_models import compute_rsi, compute_macd, DATE_TRAIN_END, DATE_VAL_END, SEED
+from ml_models import compute_rsi, compute_macd, make_logistic_regression, DATE_TRAIN_END, DATE_VAL_END, SEED
 from dl_models import GRUClassifier, LSTMClassifier, build_temporal_splits, train_and_eval_torch_model, create_sequences
 
 warnings.filterwarnings("ignore")
@@ -271,7 +271,7 @@ def build_live_bundle_from_frames(
     r_v  = val_df["target"].values
 
     # ── Champions Classification sur les nouvelles seances Live ──
-    lr_clf = LogisticRegression(penalty="l2", C=0.1, solver="lbfgs", random_state=SEED, max_iter=500).fit(X_tr, y_tr)
+    lr_clf = make_logistic_regression("l2", C=0.1).fit(X_tr, y_tr)
     rf_clf = RandomForestClassifier(
         n_estimators=150, max_depth=4, min_samples_split=10,
         max_features="sqrt", random_state=SEED, n_jobs=-1

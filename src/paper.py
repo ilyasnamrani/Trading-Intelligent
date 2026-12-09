@@ -18,7 +18,7 @@ import pandas as pd
 from scipy import stats as sp_stats
 from arch import arch_model
 from sklearn.preprocessing import StandardScaler
-from sklearn.linear_model import LogisticRegression, Lasso
+from sklearn.linear_model import Lasso
 from sklearn.ensemble import RandomForestClassifier
 from sklearn.tree import DecisionTreeRegressor
 
@@ -26,7 +26,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "models"))
 from data import clean_data, audit_quality, save_audit_record
 from strategy import generate_strategy_weights, generate_regression_strategy_weights
-from ml_models import compute_rsi, compute_macd, DATE_TRAIN_END, SEED
+from ml_models import compute_rsi, compute_macd, make_logistic_regression, DATE_TRAIN_END, SEED
 from dl_models import GRUClassifier, LSTMClassifier, build_temporal_splits, train_and_eval_torch_model
 
 RAW_QQQ_PATH   = os.path.join("data", "raw", "QQQ_raw.csv")
@@ -319,7 +319,7 @@ def run_live_paper_trading(
 
     is_reg = model_name in REGRESSION_CHAMPIONS
     if model_name == "Logistic_L2_Ridge":
-        clf = LogisticRegression(penalty="l2", C=0.1, solver="lbfgs", random_state=SEED, max_iter=500)
+        clf = make_logistic_regression("l2", C=0.1)
         clf.fit(X_tr, y_tr)
         sig_vals = clf.predict_proba(X_lv)[:, 1]
     elif model_name == "Random_Forest":

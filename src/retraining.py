@@ -16,7 +16,7 @@ import pandas as pd
 from scipy import stats as sp_stats
 from arch import arch_model
 from sklearn.preprocessing import StandardScaler
-from sklearn.linear_model import LogisticRegression, Lasso
+from sklearn.linear_model import Lasso
 from sklearn.ensemble import RandomForestClassifier
 from sklearn.tree import DecisionTreeRegressor
 from sklearn.metrics import accuracy_score, mean_squared_error
@@ -24,7 +24,7 @@ from sklearn.metrics import accuracy_score, mean_squared_error
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "models"))
 
-from ml_models import SEED
+from ml_models import SEED, make_logistic_regression
 from dl_models import GRUClassifier, LSTMClassifier, create_sequences, set_seed
 from strategy import generate_strategy_weights, generate_regression_strategy_weights
 from backtest import run_simulation, compute_backtest_metrics, COST_NOMINAL
@@ -213,7 +213,7 @@ def _fit_and_predict_block(
         m = RandomForestClassifier(n_estimators=120, max_depth=4, min_samples_split=10,
                                    max_features="sqrt", random_state=SEED, n_jobs=-1)
     else:
-        m = LogisticRegression(penalty="l2", C=0.1, solver="lbfgs", random_state=SEED, max_iter=500)
+        m = make_logistic_regression("l2", C=0.1)
     m.fit(X_h, y_hist)
     return m.predict_proba(X_b)[:, 1]
 

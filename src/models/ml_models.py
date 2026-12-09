@@ -37,6 +37,7 @@ Protocole d'etancheite :
   - Test Gele (2025-2026)  : Evaluation finale aveugle (jamais utilise pour choisir)
 """
 
+import inspect
 import os
 import sys
 import time
@@ -187,6 +188,19 @@ def prepare_splits(df, feature_cols):
 # 3. TUNING STRICT SUR VALIDATION & CATALOGUE COMPLET DES MODELES ML
 # ═══════════════════════════════════════════════════════════════════════════════
 
+def make_logistic_regression(reg_type: str = "l2", C: float = 0.1, max_iter: int = 500):
+    """Instancie LogisticRegression compatible avec scikit-learn < 1.8 et >= 1.8."""
+    params = inspect.signature(LogisticRegression.__init__).parameters
+    if reg_type == "l1":
+        kwargs = {"C": C, "solver": "liblinear", "random_state": SEED, "max_iter": max_iter}
+        if "penalty" in params:
+            kwargs["penalty"] = "l1"
+        else:
+            kwargs["l1_ratio"] = 1.0
+        return LogisticRegression(**kwargs)
+    return LogisticRegression(C=C, solver="lbfgs", random_state=SEED, max_iter=max_iter)
+
+
 def tune_on_validation(candidates, X_tr, y_tr, X_v, y_v):
     """Selectionne le meilleur hyperparametre UNIQUEMENT selon l'Accuracy Validation."""
     best_model, best_score = None, -1.0
@@ -214,14 +228,14 @@ def get_tuned_ml_models(splits):
         "Logistic_L2_Ridge": (
             "Linéaire",
             tune_on_validation([
-                LogisticRegression(penalty="l2", C=c, solver="lbfgs", random_state=SEED, max_iter=500)
+                make_logistic_regression("l2", C=c)
                 for c in [0.01, 0.1, 1.0, 10.0]
             ], X_tr, y_tr, X_v, y_v)
         ),
         "Logistic_L1_Lasso": (
             "Linéaire",
             tune_on_validation([
-                LogisticRegression(penalty="l1", C=c, solver="liblinear", random_state=SEED, max_iter=500)
+                make_logistic_regression("l1", C=c)
                 for c in [0.05, 0.1, 0.5, 1.0]
             ], X_tr, y_tr, X_v, y_v)
         ),
