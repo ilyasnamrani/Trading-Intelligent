@@ -25,7 +25,11 @@ import matplotlib.pyplot as plt
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "src"))
 from data import ingest_and_audit, audit_quality, save_audit_record, clean_data, build_features, AUDIT_LOG_PATH
-from strategy import generate_strategy_weights, calibrate_strategy_on_validation
+from strategy import (
+    generate_strategy_weights,
+    generate_regression_strategy_weights,
+    calibrate_strategy_on_validation,
+)
 from backtest import (
     run_simulation, compute_backtest_metrics, evaluate_volatility_regimes,
     INITIAL_CAPITAL, COST_NOMINAL, COST_DOUBLED
@@ -40,11 +44,14 @@ st.set_page_config(
     initial_sidebar_state="expanded",
 )
 
-RAW_QQQ_PATH   = os.path.join("data", "raw", "QQQ_raw.csv")
-RAW_SPY_PATH   = os.path.join("data", "raw", "SPY_raw.csv")
-FEATURES_PATH  = os.path.join("data", "processed", "features.csv")
-GARCH_PATH     = os.path.join("data", "processed", "garch_volatility.csv")
-ML_PREDS_PATH  = os.path.join("data", "processed", "ml_predictions.csv")
+RAW_QQQ_PATH    = os.path.join("data", "raw", "QQQ_raw.csv")
+RAW_SPY_PATH    = os.path.join("data", "raw", "SPY_raw.csv")
+FEATURES_PATH   = os.path.join("data", "processed", "features.csv")
+GARCH_PATH      = os.path.join("data", "processed", "garch_volatility.csv")
+ML_PREDS_PATH   = os.path.join("data", "processed", "ml_predictions.csv")
+ML_REG_PATH     = os.path.join("data", "processed", "ml_regression_predictions.csv")
+CLS_METRICS_PATH = os.path.join("data", "processed", "d05_classification_metrics.csv")
+REG_METRICS_PATH = os.path.join("data", "processed", "d05_regression_metrics.csv")
 
 
 @st.cache_data
@@ -52,9 +59,12 @@ def load_all_data():
     feat = pd.read_csv(FEATURES_PATH, index_col=0, parse_dates=True)
     garch = pd.read_csv(GARCH_PATH, index_col=0, parse_dates=True)
     ml = pd.read_csv(ML_PREDS_PATH, index_col=0, parse_dates=True)
+    ml_reg = pd.read_csv(ML_REG_PATH, index_col=0, parse_dates=True) if os.path.exists(ML_REG_PATH) else pd.DataFrame()
+    cls_metrics = pd.read_csv(CLS_METRICS_PATH) if os.path.exists(CLS_METRICS_PATH) else pd.DataFrame()
+    reg_metrics = pd.read_csv(REG_METRICS_PATH) if os.path.exists(REG_METRICS_PATH) else pd.DataFrame()
     qqq_raw = pd.read_csv(RAW_QQQ_PATH, index_col=0, parse_dates=True)
     spy_raw = pd.read_csv(RAW_SPY_PATH, index_col=0, parse_dates=True)
-    return feat, garch, ml, qqq_raw, spy_raw
+    return feat, garch, ml, ml_reg, cls_metrics, reg_metrics, qqq_raw, spy_raw
 
 
 # ─── BARRE LATERALE (NAVIGATION & MODE DEMO) ─────────────────────────────────
@@ -86,7 +96,7 @@ with st.sidebar:
     st.caption("Binôme : Namrani Ilyas & Atattou Youssef\nEncadrant : Pr. Tawfik Masrour")
 
 
-feat_df, garch_df, ml_df, qqq_raw, spy_raw = load_all_data()
+feat_df, garch_df, ml_df, ml_reg_df, cls_metrics_df, reg_metrics_df, qqq_raw, spy_raw = load_all_data()
 
 
 # ═══════════════════════════════════════════════════════════════════════════════
@@ -190,9 +200,10 @@ if page == "01 — Market Data":
 elif page == "02 — Model Laboratory":
     st.header("02 — Model Laboratory : Économétrie (D03), ML (12) & PyTorch DL (4)")
 
-    tab_econ, tab_mldl, tab_preds = st.tabs([
+    tab_econ, tab_mldl, tab_reg, tab_preds = st.tabs([
         "Économétrie (ARIMA / SARIMAX — D03)",
-        "Machine Learning & PyTorch DL (D05)",
+        "ML & DL Classification (D05)",
+        "ML & DL Non-Classifiants / Régression (D05)",
         "Prévisions Datées & Inspection"
     ])
 
@@ -209,22 +220,59 @@ elif page == "02 — Model Laboratory":
             st.image(d03_fig, caption="D03 — Évaluation Économétrique", use_container_width=True)
 
     with tab_mldl:
-        st.subheader("Benchmark Complet : 12 Modèles ML + 4 Architectures PyTorch")
+        st.subheader("Benchmark Classification : 12 Modèles ML + 4 Architectures PyTorch")
         st.markdown(
             "Sélection des hyperparamètres strictement limitée à la **Validation (2023–2024)** :\n"
             "- **Champion Validation :** `Logistic_L2_Ridge` (52,87 % Hit Ratio, 45,14 % Macro F1)\n"
             "- **Meilleur Deep Learning PyTorch :** `PyTorch_GRU` (52,49 % Val, **1er sur le Test Gelé à 50,73 %**)\n"
             "- **Meilleur Ensemble Arborescent sur Test :** `Random_Forest` (50,52 % Test ; `garch_vol` 3ème feature)"
         )
+        if not cls_metrics_df.empty:
+            split_cls = st.radio("Tableau Classification", ["Validation (2023–2024)", "Test Gelé (2025–2026)"], horizontal=True)
+            sk = "val" if "Validation" in split_cls else "test"
+            st.dataframe(cls_metrics_df[cls_metrics_df["split"] == sk].drop(columns=["split"]), use_container_width=True)
         d05_fig = os.path.join("reports", "figures", "D05_ml_dl_comparatif.png")
         if os.path.exists(d05_fig):
-            st.image(d05_fig, caption="D05 — Benchmark Complet ML & Deep Learning PyTorch", use_container_width=True)
+            st.image(d05_fig, caption="D05 — Benchmark Classification ML & Deep Learning PyTorch", use_container_width=True)
+
+    with tab_reg:
+        st.subheader("Benchmark Non-Classifiant : Prédiction du Rendement Continu $\\hat{r}_{t+1}$")
+        st.markdown(
+            "Contrairement à la classification binaire (Hausse/Baisse), ces modèles prédisent directement **l'amplitude du rendement logarithmique** du lendemain $r_{t+1}$.\n"
+            "La sélection des hyperparamètres se fait strictement sur **Validation (2023–2024)** en minimisant le **RMSE**."
+        )
+        if not reg_metrics_df.empty:
+            val_reg_tbl = reg_metrics_df[reg_metrics_df["split"] == "val"].drop(columns=["split"])
+            test_reg_tbl = reg_metrics_df[reg_metrics_df["split"] == "test"].drop(columns=["split"])
+            non_base_val = val_reg_tbl[val_reg_tbl["Modele"] != "Baseline_Moyenne_Train"]
+            if not non_base_val.empty:
+                champ_reg = non_base_val.iloc[0]
+                st.success(
+                    f"**Champion Régression (Validation) :** `{champ_reg['Modele']}` — "
+                    f"RMSE = {champ_reg['RMSE_%']:.4f} %, MAE = {champ_reg['MAE_%']:.4f} %, "
+                    f"Hit Ratio = {champ_reg['Hit_Ratio_%']:.2f} %"
+                )
+            split_reg = st.radio("Tableau Régression", ["Validation (2023–2024)", "Test Gelé (2025–2026)"], horizontal=True)
+            st.dataframe(val_reg_tbl if "Validation" in split_reg else test_reg_tbl, use_container_width=True)
+        else:
+            st.info("Exécutez `python src/models/ml_models.py` pour générer les métriques de régression D05.")
+        d05_reg_fig = os.path.join("reports", "figures", "D05_regression_comparatif.png")
+        if os.path.exists(d05_reg_fig):
+            st.image(d05_reg_fig, caption="D05 — Benchmark Non-Classifiant (Régression sur r_{t+1})", use_container_width=True)
 
     with tab_preds:
-        st.subheader("Prévisions hors-échantillon datées (`ml_predictions.csv`)")
-        split_choice = st.selectbox("Fenêtre temporelle", ["val", "test"])
-        sub_ml = ml_df[ml_df["split"] == split_choice]
-        st.dataframe(sub_ml.tail(30), use_container_width=True)
+        st.subheader("Prévisions hors-échantillon datées")
+        c_p1, c_p2 = st.columns(2)
+        pred_kind = c_p1.selectbox("Type de prévisions", ["Classification (ml_predictions.csv)", "Régression (ml_regression_predictions.csv)"])
+        split_choice = c_p2.selectbox("Fenêtre temporelle", ["val", "test"])
+        if "Classification" in pred_kind:
+            sub_ml = ml_df[ml_df["split"] == split_choice]
+            st.dataframe(sub_ml.tail(30), use_container_width=True)
+        elif not ml_reg_df.empty:
+            sub_reg = ml_reg_df[ml_reg_df["split"] == split_choice]
+            st.dataframe(sub_reg.tail(30), use_container_width=True)
+        else:
+            st.info("Fichier `ml_regression_predictions.csv` non disponible.")
 
 
 # ═══════════════════════════════════════════════════════════════════════════════
@@ -264,20 +312,39 @@ elif page == "04 — Trading Strategy":
         "*Volatility Targeting* GARCH : $w_t = \\min(1{,}0,\\ \\sigma_{\\text{cible}} / \\hat{\\sigma}_{t+1})$."
     )
 
+    strat_mode = st.radio(
+        "Approche prédictive D05",
+        ["Classifiant (Probabilité P(r > 0))", "Non-Classifiant (Régression rendement r_hat)"],
+        horizontal=True,
+        disabled=ml_reg_df.empty,
+    )
+
     col_a, col_b, col_c, col_d = st.columns(4)
-    model_choice = col_a.selectbox("Modèle D05", ["PyTorch_GRU", "Random_Forest", "Logistic_L2_Ridge"])
     use_garch    = col_b.checkbox("Activer Filtre GARCH + VaR (B01)", value=True)
-    theta_buy    = col_c.slider("Seuil d'achat θ_buy", 0.45, 0.60, 0.49, 0.01)
     sigma_target = col_d.slider("Volatilité cible σ_cible (%)", 1.00, 2.50, 2.00, 0.05) / 100.0
     var_limit    = st.slider("Coupe-circuit VaR 95% (%)", 3.00, 7.00, 4.50, 0.25) / 100.0
 
-    merged = ml_df.join(garch_df[["sigma_pred", "var_95", "es_95"]], how="inner")
-    test_merged = merged[merged["split"] == "test"].copy()
-    sig_df = generate_strategy_weights(
-        test_merged, prob_col=f"prob_{model_choice}",
-        use_risk_filter=use_garch, theta_buy=theta_buy,
-        sigma_target=sigma_target, var_limit=var_limit
-    )
+    if "Classifiant" in strat_mode:
+        model_choice = col_a.selectbox("Modèle D05", ["PyTorch_GRU", "Random_Forest", "Logistic_L2_Ridge"])
+        theta_buy    = col_c.slider("Seuil d'achat θ_buy", 0.45, 0.60, 0.49, 0.01)
+        merged = ml_df.join(garch_df[["sigma_pred", "var_95", "es_95"]], how="inner")
+        test_merged = merged[merged["split"] == "test"].copy()
+        sig_df = generate_strategy_weights(
+            test_merged, prob_col=f"prob_{model_choice}",
+            use_risk_filter=use_garch, theta_buy=theta_buy,
+            sigma_target=sigma_target, var_limit=var_limit
+        )
+    else:
+        reg_models = [c.replace("pred_ret_", "") for c in ml_reg_df.columns if c.startswith("pred_ret_") and "Baseline" not in c]
+        model_choice = col_a.selectbox("Modèle Régression D05", reg_models)
+        min_ret      = col_c.slider("Rendement minimal attendu (%)", -0.10, 0.25, 0.02, 0.01) / 100.0
+        merged = ml_reg_df.join(garch_df[["sigma_pred", "var_95", "es_95"]], how="inner")
+        test_merged = merged[merged["split"] == "test"].copy()
+        sig_df = generate_regression_strategy_weights(
+            test_merged, pred_col=f"pred_ret_{model_choice}",
+            use_risk_filter=use_garch, min_expected_ret=min_ret,
+            sigma_target=sigma_target, var_limit=var_limit
+        )
 
     last_row = sig_df.iloc[-1]
     last_date = sig_df.index[-1].strftime("%Y-%m-%d")
@@ -298,16 +365,37 @@ elif page == "04 — Trading Strategy":
 elif page == "05 — Backtesting":
     st.header("05 — Backtesting : Simulation 100 000 $ & Expérience B01")
 
+    bt_mode = st.radio(
+        "Type de modèle prédictif",
+        ["Classifiant (Probabilité)", "Non-Classifiant (Régression)"],
+        horizontal=True,
+        disabled=ml_reg_df.empty,
+    )
     c1, c2, c3 = st.columns(3)
-    bt_model = c1.selectbox("Modèle prédictif", ["Random_Forest", "PyTorch_GRU", "Logistic_L2_Ridge"])
     cost_choice = c2.radio("Scénario de coûts", ["Nominal (0.10% / côté)", "Coûts doublés (0.20% / côté)"])
     cost_val = COST_NOMINAL if "Nominal" in cost_choice else COST_DOUBLED
-    theta_bt = c3.slider("Seuil θ_buy", 0.45, 0.55, 0.49, 0.01)
 
-    merged = ml_df.join(garch_df[["sigma_pred", "var_95", "es_95"]], how="inner")
-    merged = merged.join(feat_df[["vol_20", "r_spy"]], how="inner")
-    merged["r_spy_next"] = feat_df["r_spy"].shift(-1).reindex(merged.index).fillna(0.0)
-    test_df = merged[merged["split"] == "test"].copy()
+    if "Classifiant" in bt_mode:
+        bt_model = c1.selectbox("Modèle prédictif", ["Random_Forest", "PyTorch_GRU", "Logistic_L2_Ridge"])
+        theta_bt = c3.slider("Seuil θ_buy", 0.45, 0.55, 0.49, 0.01)
+        merged = ml_df.join(garch_df[["sigma_pred", "var_95", "es_95"]], how="inner")
+        merged = merged.join(feat_df[["vol_20", "r_spy"]], how="inner")
+        merged["r_spy_next"] = feat_df["r_spy"].shift(-1).reindex(merged.index).fillna(0.0)
+        test_df = merged[merged["split"] == "test"].copy()
+
+        w_fix = generate_strategy_weights(test_df, f"prob_{bt_model}", use_risk_filter=False, theta_buy=theta_bt)
+        w_dyn = generate_strategy_weights(test_df, f"prob_{bt_model}", use_risk_filter=True, theta_buy=theta_bt, sigma_target=0.02, var_limit=0.045)
+    else:
+        reg_models_bt = [c.replace("pred_ret_", "") for c in ml_reg_df.columns if c.startswith("pred_ret_") and "Baseline" not in c]
+        bt_model = c1.selectbox("Modèle Régression", reg_models_bt)
+        min_ret_bt = c3.slider("Rendement minimal attendu (%)", -0.10, 0.25, 0.02, 0.01) / 100.0
+        merged = ml_reg_df.join(garch_df[["sigma_pred", "var_95", "es_95"]], how="inner")
+        merged = merged.join(feat_df[["vol_20", "r_spy"]], how="inner")
+        merged["r_spy_next"] = feat_df["r_spy"].shift(-1).reindex(merged.index).fillna(0.0)
+        test_df = merged[merged["split"] == "test"].copy()
+
+        w_fix = generate_regression_strategy_weights(test_df, f"pred_ret_{bt_model}", use_risk_filter=False, min_expected_ret=min_ret_bt)
+        w_dyn = generate_regression_strategy_weights(test_df, f"pred_ret_{bt_model}", use_risk_filter=True, min_expected_ret=min_ret_bt, sigma_target=0.02, var_limit=0.045)
 
     w_bh = pd.DataFrame({"weight": np.ones(len(test_df)), "reason": "Buy & Hold"}, index=test_df.index)
     sim_qqq, _ = run_simulation(test_df, w_bh, cost_per_side=cost_val, strategy_name="Buy_Hold_QQQ")
@@ -316,10 +404,7 @@ elif page == "05 — Backtesting":
     spy_df["r_actual"] = test_df["r_spy_next"]
     sim_spy, _ = run_simulation(spy_df, w_bh, cost_per_side=cost_val, strategy_name="Buy_Hold_SPY")
 
-    w_fix = generate_strategy_weights(test_df, f"prob_{bt_model}", use_risk_filter=False, theta_buy=theta_bt)
     sim_fix, _ = run_simulation(test_df, w_fix, cost_per_side=cost_val, strategy_name=f"{bt_model} (Fixe)")
-
-    w_dyn = generate_strategy_weights(test_df, f"prob_{bt_model}", use_risk_filter=True, theta_buy=theta_bt, sigma_target=0.02, var_limit=0.045)
     sim_dyn, journal_dyn = run_simulation(test_df, w_dyn, cost_per_side=cost_val, strategy_name=f"{bt_model} + GARCH")
 
     eq_df = pd.DataFrame({

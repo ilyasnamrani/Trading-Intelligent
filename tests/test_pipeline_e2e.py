@@ -40,6 +40,19 @@ def test_ml_predictions_splits_and_probs():
         assert (ml[col] >= 0.0).all() and (ml[col] <= 1.0).all()
 
 
+def test_ml_regression_predictions_and_metrics():
+    reg_df = pd.read_csv(os.path.join("data", "processed", "ml_regression_predictions.csv"), index_col=0, parse_dates=True)
+    assert set(reg_df["split"].unique()) == {"val", "test"}
+    assert reg_df.isnull().sum().sum() == 0
+    for col in ["pred_ret_Ridge_Regressor", "pred_ret_Random_Forest_Reg", "pred_ret_PyTorch_GRU_Reg"]:
+        assert col in reg_df.columns
+
+    reg_metrics = pd.read_csv(os.path.join("data", "processed", "d05_regression_metrics.csv"))
+    assert set(reg_metrics["split"].unique()) == {"val", "test"}
+    assert (reg_metrics["RMSE"] > 0).all()
+    assert (reg_metrics["Hit_Ratio_%"] >= 0.0).all() and (reg_metrics["Hit_Ratio_%"] <= 100.0).all()
+
+
 def test_paper_trading_minimum_sessions():
     journal, summary = run_paper_trading_simulation(n_sessions=10, export_csv=False)
     assert len(journal) >= 5

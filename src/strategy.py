@@ -31,6 +31,17 @@ import numpy as np
 import pandas as pd
 
 
+def _apply_risk_sizing(signal_desc: str, use_risk_filter: bool, sig: float, v95: float,
+                       sigma_target: float, var_limit: float) -> tuple:
+    """Applique le sizing fixe (100%) ou dynamique (coupe-circuit VaR + GARCH Volatility Targeting)."""
+    if not use_risk_filter:
+        return 1.0, "LONG_100%", f"{signal_desc} | Sizing fixe 100%"
+    if v95 > var_limit:
+        return 0.0, "CASH_VAR", f"Coupe-circuit VaR95 ({v95*100:.2f}% > {var_limit*100:.2f}%) -> Cash"
+    w = float(np.clip(sigma_target / max(sig, 1e-6), 0.0, 1.0))
+    return w, "LONG_GARCH", f"{signal_desc} & Risque OK (sigma={sig*100:.2f}%) -> Exposition {w*100:.1f}%"
+
+
 def generate_strategy_weights(
     df: pd.DataFrame,
     prob_col: str,
@@ -40,26 +51,8 @@ def generate_strategy_weights(
     var_limit: float = 0.045,
 ) -> pd.DataFrame:
     """
-    Genere les signaux dates, poids cibles w_t in [0, 1] et motifs explicites.
-
-    Parametres :
-    -----------
-    df : pd.DataFrame
-        Doit contenir prob_col, sigma_pred, var_95 (connus a la cloture t).
-    prob_col : str
-        Nom de la colonne de probabilite P(r_{t+1} > 0) issue du D05.
-    use_risk_filter : bool
-        False = sizing fixe (0% ou 100%). True = sizing dynamique GARCH + coupe-circuit VaR.
-    theta_buy : float
-        Seuil minimal de probabilite de hausse pour entrer en position.
-    sigma_target : float
-        Volatilite quotidienne cible (ex: 0.0175 = 1.75% / jour).
-    var_limit : float
-        Seuil critique de VaR 95% au-dela duquel on repasse en Cash.
-
-    Retourne :
-    ----------
-    pd.DataFrame avec colonnes : weight, signal_label, reason
+    Genere les signaux dates, poids cibles w_t in [0, 1] et motifs explicites
+    a partir d'une probabilite de hausse P(r_{t+1} > 0).
     """
     probs = df[prob_col].values
     sigmas = df["sigma_pred"].values
@@ -75,25 +68,60 @@ def generate_strategy_weights(
         v95 = float(vars_95[i])
 
         if p <= theta_buy:
-            w = 0.0
-            lbl = "CASH"
-            rsn = f"Probabilite insuffisante ({p:.3f} <= {theta_buy:.2f}) -> Cash"
-        elif not use_risk_filter:
-            w = 1.0
-            lbl = "LONG_100%"
-            rsn = f"Signal haussier ({p:.3f} > {theta_buy:.2f}) | Sizing fixe 100%"
+            w, lbl, rsn = 0.0, "CASH", f"Probabilite insuffisante ({p:.3f} <= {theta_buy:.2f}) -> Cash"
         else:
-            if v95 > var_limit:
-                w = 0.0
-                lbl = "CASH_VAR"
-                rsn = f"Coupe-circuit VaR95 ({v95*100:.2f}% > {var_limit*100:.2f}%) -> Cash"
-            else:
-                w = float(np.clip(sigma_target / max(sig, 1e-6), 0.0, 1.0))
-                lbl = "LONG_GARCH"
-                rsn = (
-                    f"Signal ({p:.3f}) & Risque OK (sigma={sig*100:.2f}%) "
-                    f"-> Exposition {w*100:.1f}%"
-                )
+            w, lbl, rsn = _apply_risk_sizing(
+                f"Signal ({p:.3f} > {theta_buy:.2f})",
+                use_risk_filter, sig, v95, sigma_target, var_limit
+            )
+
+        weights[i] = w
+        labels.append(lbl)
+        reasons.append(rsn)
+
+    out = pd.DataFrame(index=df.index)
+    out["weight"] = np.clip(weights, 0.0, 1.0)
+    out["signal_label"] = labels
+    out["reason"] = reasons
+    return out
+
+
+def generate_regression_strategy_weights(
+    df: pd.DataFrame,
+    pred_col: str,
+    use_risk_filter: bool = True,
+    min_expected_ret: float = 0.0002,
+    sigma_target: float = 0.0175,
+    var_limit: float = 0.045,
+) -> pd.DataFrame:
+    """
+    Genere les signaux dates, poids cibles w_t in [0, 1] et motifs explicites
+    a partir d'un modele non-classifiant (rendement continu predit r_hat_{t+1}).
+    """
+    preds = df[pred_col].values
+    sigmas = df["sigma_pred"].values
+    vars_95 = df["var_95"].values
+
+    weights = np.zeros(len(df), dtype=float)
+    labels = []
+    reasons = []
+
+    for i in range(len(df)):
+        r_hat = float(preds[i])
+        sig = float(sigmas[i])
+        v95 = float(vars_95[i])
+
+        if r_hat <= min_expected_ret:
+            w, lbl, rsn = (
+                0.0,
+                "CASH",
+                f"Rendement prevu insuffisant ({r_hat*100:+.3f}% <= {min_expected_ret*100:.3f}%) -> Cash",
+            )
+        else:
+            w, lbl, rsn = _apply_risk_sizing(
+                f"Rendement prevu ({r_hat*100:+.3f}% > {min_expected_ret*100:.3f}%)",
+                use_risk_filter, sig, v95, sigma_target, var_limit
+            )
 
         weights[i] = w
         labels.append(lbl)

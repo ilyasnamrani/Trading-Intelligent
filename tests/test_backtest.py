@@ -11,7 +11,7 @@ import numpy as np
 import pandas as pd
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
-from strategy import generate_strategy_weights
+from strategy import generate_strategy_weights, generate_regression_strategy_weights
 from backtest import run_simulation, INITIAL_CAPITAL, COST_NOMINAL
 
 
@@ -43,3 +43,23 @@ def test_fees_and_slippage_exactness():
     # Day 1: sell 100% -> 0.10% fee on 99,900 = 99.90 USD
     assert np.isclose(sim_df["fee"].iloc[1], 99.90, atol=1e-6)
     assert np.isclose(sim_df["equity"].iloc[1], 100_000.0 - 100.0 - 99.90, atol=1e-4)
+
+
+def test_regression_strategy_bounds_and_cutoff():
+    dates = pd.date_range("2025-01-01", periods=4, freq="B")
+    df = pd.DataFrame({
+        "pred_ret": [-0.002, 0.001, 0.003, 0.004],
+        "sigma_pred": [0.015, 0.010, 0.030, 0.040],
+        "var_95": [0.025, 0.020, 0.060, 0.035],
+    }, index=dates)
+
+    res = generate_regression_strategy_weights(
+        df, pred_col="pred_ret", use_risk_filter=True,
+        min_expected_ret=0.0002, sigma_target=0.02, var_limit=0.045
+    )
+    assert (res["weight"] >= 0.0).all()
+    assert (res["weight"] <= 1.0).all()
+    assert res["weight"].iloc[0] == 0.0   # r_hat <= min_expected_ret -> Cash
+    assert res["weight"].iloc[1] == 1.0   # 0.02 / 0.01 = 2.0 -> clipped to 1.0
+    assert res["weight"].iloc[2] == 0.0   # VaR circuit breaker -> Cash
+    assert np.isclose(res["weight"].iloc[3], 0.5, atol=1e-6)  # 0.02 / 0.04 = 0.5

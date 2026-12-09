@@ -28,7 +28,8 @@ import torch
 import torch.nn as nn
 from torch.utils.data import TensorDataset, DataLoader
 from sklearn.metrics import (
-    accuracy_score, precision_score, recall_score, f1_score, roc_auc_score
+    accuracy_score, precision_score, recall_score, f1_score, roc_auc_score,
+    mean_squared_error, mean_absolute_error, r2_score
 )
 
 SEED = 42
@@ -56,15 +57,15 @@ def create_sequences(X_scaled, y, window=10):
     return np.array(X_seq, dtype=np.float32), np.array(y_seq, dtype=np.float32)
 
 
-def build_temporal_splits(splits, window=10):
+def build_temporal_splits(splits, window=10, target_prefix="y"):
     """
     Construit les sequences pour Train, Val et Test en utilisant le contexte
     immediatement precedent (fin du Train pour les premiers jours de Val,
     fin de Val pour les premiers jours de Test) sans fuite inverse.
     """
-    X_tr, y_tr = splits["X_train"], splits["y_train"]
-    X_v,  y_v  = splits["X_val"],   splits["y_val"]
-    X_te, y_te = splits["X_test"],  splits["y_test"]
+    X_tr, y_tr = splits["X_train"], splits[f"{target_prefix}_train"]
+    X_v,  y_v  = splits["X_val"],   splits[f"{target_prefix}_val"]
+    X_te, y_te = splits["X_test"],  splits[f"{target_prefix}_test"]
 
     # Train sequences
     X_tr_seq, y_tr_seq = create_sequences(X_tr, y_tr, window=window)
@@ -162,11 +163,39 @@ class PyTorchMLP(nn.Module):
 
 # ─── 3. ENTRAINEMENT AVEC EARLY STOPPING SUR VALIDATION ──────────────────────
 
+def compute_regression_metrics(r_true, r_pred, name, family, fit_time, pred_time_ms):
+    """Calcule les metriques standard de regression financiere sur rendements continus."""
+    rmse = float(np.sqrt(mean_squared_error(r_true, r_pred)))
+    mae = float(mean_absolute_error(r_true, r_pred))
+    r2 = float(r2_score(r_true, r_pred))
+    if np.std(r_pred) > 1e-12 and np.std(r_true) > 1e-12:
+        corr = float(np.corrcoef(r_true, r_pred)[0, 1] * 100.0)
+    else:
+        corr = 0.0
+    hit_ratio = float(np.mean((r_pred > 0) == (r_true > 0)) * 100.0)
+    return {
+        "Modele": name,
+        "Famille": family,
+        "RMSE": rmse,
+        "MAE": mae,
+        "RMSE_%": rmse * 100.0,
+        "MAE_%": mae * 100.0,
+        "R2": r2,
+        "Corr_%": corr,
+        "Hit_Ratio_%": hit_ratio,
+        "Fit_Time_s": fit_time,
+        "Pred_Time_ms": pred_time_ms,
+        "r_pred": r_pred,
+    }
+
+
 def train_and_eval_torch_model(model, seq_data, model_name, epochs=50, lr=1e-3,
-                               weight_decay=1e-3, batch_size=32, patience=8):
+                               weight_decay=1e-3, batch_size=32, patience=8,
+                               task="classification"):
     """
     Entraine un modele PyTorch sur Train avec EarlyStopping sur la perte
-    de Validation. Evalue ensuite sur Validation et Test Gele.
+    de Validation. Supporte la classification (BCEWithLogitsLoss) et la
+    regression de rendement continu (HuberLoss).
     """
     set_seed(SEED)
     device = torch.device("cpu")
@@ -180,8 +209,10 @@ def train_and_eval_torch_model(model, seq_data, model_name, epochs=50, lr=1e-3,
     y_te = seq_data["y_te"]
 
     loader = DataLoader(TensorDataset(X_tr, y_tr), batch_size=batch_size, shuffle=False)
-    criterion = nn.BCEWithLogitsLoss()
+    is_reg = (task == "regression")
+    criterion = nn.HuberLoss(delta=0.02) if is_reg else nn.BCEWithLogitsLoss()
     optimizer = torch.optim.Adam(model.parameters(), lr=lr, weight_decay=weight_decay)
+    early_tol = 1e-6 if is_reg else 1e-5
 
     best_val_loss = float("inf")
     best_state = None
@@ -192,17 +223,17 @@ def train_and_eval_torch_model(model, seq_data, model_name, epochs=50, lr=1e-3,
         model.train()
         for xb, yb in loader:
             optimizer.zero_grad()
-            logits = model(xb)
-            loss = criterion(logits, yb)
+            preds_raw = model(xb)
+            loss = criterion(preds_raw, yb)
             loss.backward()
             optimizer.step()
 
         model.eval()
         with torch.no_grad():
-            val_logits = model(X_v)
-            val_loss = criterion(val_logits, y_v).item()
+            val_raw = model(X_v)
+            val_loss = criterion(val_raw, y_v).item()
 
-        if val_loss < best_val_loss - 1e-5:
+        if val_loss < best_val_loss - early_tol:
             best_val_loss = val_loss
             best_state = {k: v.clone() for k, v in model.state_dict().items()}
             no_improve = 0
@@ -219,8 +250,16 @@ def train_and_eval_torch_model(model, seq_data, model_name, epochs=50, lr=1e-3,
         model.eval()
         t_inf = time.time()
         with torch.no_grad():
-            probs = torch.sigmoid(model(X_tensor)).numpy()
+            raw_out = model(X_tensor)
+            if is_reg:
+                r_pred = raw_out.numpy()
+            else:
+                probs = torch.sigmoid(raw_out).numpy()
         pred_ms = (time.time() - t_inf) / len(y_true) * 1000.0
+        if is_reg:
+            return compute_regression_metrics(
+                y_true, r_pred, model_name, "Deep Learning (PyTorch)", fit_time, pred_ms
+            )
         preds = (probs >= 0.5).astype(int)
         return {
             "Modele": model_name,
@@ -242,21 +281,41 @@ def train_and_eval_torch_model(model, seq_data, model_name, epochs=50, lr=1e-3,
     return res_val, res_test, model
 
 
-def run_dl_benchmark(splits, window=10):
-    """Execute le benchmark complet des modeles Deep Learning PyTorch."""
-    seq_data = build_temporal_splits(splits, window=window)
-    n_features = splits["X_train"].shape[1]
-
-    dl_specs = [
-        ("PyTorch_LSTM",   LSTMClassifier(n_features, hidden_dim=32, num_layers=2, dropout=0.3)),
-        ("PyTorch_GRU",    GRUClassifier(n_features, hidden_dim=32, num_layers=2, dropout=0.3)),
-        ("PyTorch_CNN_1D", CNN1DClassifier(n_features, channels=32, dropout=0.3)),
-        ("PyTorch_MLP",    PyTorchMLP(n_features, hidden_dim=32, dropout=0.3)),
+def _build_dl_specs(n_features, suffix=""):
+    """Construit les 4 architectures PyTorch partagees (classification ou regression)."""
+    return [
+        (f"PyTorch_LSTM{suffix}",   LSTMClassifier(n_features, hidden_dim=32, num_layers=2, dropout=0.3)),
+        (f"PyTorch_GRU{suffix}",    GRUClassifier(n_features, hidden_dim=32, num_layers=2, dropout=0.3)),
+        (f"PyTorch_CNN_1D{suffix}", CNN1DClassifier(n_features, channels=32, dropout=0.3)),
+        (f"PyTorch_MLP{suffix}",    PyTorchMLP(n_features, hidden_dim=32, dropout=0.3)),
     ]
 
+
+def run_dl_benchmark(splits, window=10):
+    """Execute le benchmark complet des modeles Deep Learning PyTorch (Classification)."""
+    seq_data = build_temporal_splits(splits, window=window, target_prefix="y")
+    n_features = splits["X_train"].shape[1]
+
     val_results, test_results, cache = [], [], {}
-    for name, net in dl_specs:
-        rv, rt, trained_net = train_and_eval_torch_model(net, seq_data, name)
+    for name, net in _build_dl_specs(n_features):
+        rv, rt, trained_net = train_and_eval_torch_model(net, seq_data, name, task="classification")
+        val_results.append(rv)
+        test_results.append(rt)
+        cache[name] = {"val": rv, "test": rt, "model": trained_net}
+
+    return val_results, test_results, cache
+
+
+def run_dl_regression_benchmark(splits, window=10):
+    """Execute le benchmark des modeles Deep Learning PyTorch en Regression (r_{t+1})."""
+    seq_data = build_temporal_splits(splits, window=window, target_prefix="r")
+    n_features = splits["X_train"].shape[1]
+
+    val_results, test_results, cache = [], [], {}
+    for name, net in _build_dl_specs(n_features, suffix="_Reg"):
+        rv, rt, trained_net = train_and_eval_torch_model(
+            net, seq_data, name, lr=5e-4, weight_decay=1e-3, task="regression"
+        )
         val_results.append(rv)
         test_results.append(rt)
         cache[name] = {"val": rv, "test": rt, "model": trained_net}
