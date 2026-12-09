@@ -112,16 +112,18 @@ def compute_macd(prices, fast=12, slow=26, signal=9):
     return macd_line, signal_line, macd_line - signal_line
 
 
-def build_ml_dataset():
+def build_ml_dataset(df: pd.DataFrame = None, garch_df: pd.DataFrame = None):
     """
     Construit la matrice de features X_t (11 variables connues a la cloture t)
     et la variable cible binaire target_direction = 1 si r_{t+1} > 0.
     Chaque modele recoit simultanement le vecteur complet X_t = [x1, ..., x11].
     """
-    if not os.path.exists(PROCESSED_DATA_PATH):
-        raise FileNotFoundError(f"Fichier {PROCESSED_DATA_PATH} introuvable. Executez src/data.py.")
-
-    df = pd.read_csv(PROCESSED_DATA_PATH, index_col=0, parse_dates=True)
+    if df is None:
+        if not os.path.exists(PROCESSED_DATA_PATH):
+            raise FileNotFoundError(f"Fichier {PROCESSED_DATA_PATH} introuvable. Executez src/data.py.")
+        df = pd.read_csv(PROCESSED_DATA_PATH, index_col=0, parse_dates=True)
+    else:
+        df = df.copy()
 
     df["r_qqq_lag2"] = df["r_qqq"].shift(2)
     df["r_qqq_lag3"] = df["r_qqq"].shift(3)
@@ -134,9 +136,11 @@ def build_ml_dataset():
     _, _, macd_h = compute_macd(df["close_qqq"])
     df["macd_diff"] = macd_h
 
-    if os.path.exists(GARCH_DATA_PATH):
-        garch_df = pd.read_csv(GARCH_DATA_PATH, index_col=0, parse_dates=True)
+    if garch_df is not None and not garch_df.empty:
         df["garch_vol"] = garch_df["sigma_pred"].reindex(df.index).fillna(df["vol_20"])
+    elif os.path.exists(GARCH_DATA_PATH):
+        garch_file = pd.read_csv(GARCH_DATA_PATH, index_col=0, parse_dates=True)
+        df["garch_vol"] = garch_file["sigma_pred"].reindex(df.index).fillna(df["vol_20"])
     else:
         df["garch_vol"] = df["vol_20"]
 

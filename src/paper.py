@@ -147,6 +147,38 @@ def _simulate_from_dataframe(
     return journal_df, summary
 
 
+def run_paper_trading_from_frames(
+    feat_df: pd.DataFrame,
+    garch_df: pd.DataFrame,
+    preds_df: pd.DataFrame,
+    model_name: str,
+    is_regression: bool = False,
+    n_sessions: int = 10,
+    use_risk_filter: bool = True,
+    theta_buy: float = 0.49,
+    min_expected_ret: float = 0.0002,
+    sigma_target: float = 0.0200,
+    var_limit: float = 0.0450,
+    initial_capital: float = INITIAL_PAPER_CAPITAL,
+    export_csv: bool = False,
+) -> tuple:
+    """Simule les n_sessions dernieres seances Test a partir de DataFrames en memoire (Live, Demo ou Custom)."""
+    merged = preds_df.join(garch_df[["sigma_pred", "var_95", "es_95"]], how="inner")
+    merged = merged.join(feat_df[["close_qqq", "vol_20"]], how="inner")
+    test_df = merged[merged["split"] == "test"].copy()
+
+    n_sessions = max(5, min(int(n_sessions), len(test_df)))
+    paper_df = test_df.iloc[-n_sessions:].copy()
+    signal_col = f"pred_ret_{model_name}" if is_regression else f"prob_{model_name}"
+    if signal_col not in paper_df.columns:
+        raise ValueError(f"Modele '{model_name}' introuvable dans les previsions.")
+
+    return _simulate_from_dataframe(
+        paper_df, signal_col, use_risk_filter, theta_buy, sigma_target, var_limit,
+        initial_capital, export_csv, is_regression=is_regression, min_expected_ret=min_expected_ret
+    )
+
+
 def run_paper_trading_simulation(
     model_name: str = "PyTorch_GRU",
     n_sessions: int = 10,
@@ -164,19 +196,12 @@ def run_paper_trading_simulation(
     is_reg = model_name in REGRESSION_CHAMPIONS
     preds_df = pd.read_csv(ML_REG_PATH if is_reg else ML_PREDS_PATH, index_col=0, parse_dates=True)
 
-    merged = preds_df.join(garch_df[["sigma_pred", "var_95", "es_95"]], how="inner")
-    merged = merged.join(feat_df[["close_qqq", "vol_20"]], how="inner")
-    test_df = merged[merged["split"] == "test"].copy()
-
-    n_sessions = max(5, min(int(n_sessions), len(test_df)))
-    paper_df = test_df.iloc[-n_sessions:].copy()
-    signal_col = f"pred_ret_{model_name}" if is_reg else f"prob_{model_name}"
-    if signal_col not in paper_df.columns:
-        raise ValueError(f"Modele '{model_name}' introuvable.")
-
-    return _simulate_from_dataframe(
-        paper_df, signal_col, use_risk_filter, theta_buy, sigma_target, var_limit,
-        initial_capital, export_csv, is_regression=is_reg, min_expected_ret=min_expected_ret
+    return run_paper_trading_from_frames(
+        feat_df=feat_df, garch_df=garch_df, preds_df=preds_df,
+        model_name=model_name, is_regression=is_reg, n_sessions=n_sessions,
+        use_risk_filter=use_risk_filter, theta_buy=theta_buy,
+        min_expected_ret=min_expected_ret, sigma_target=sigma_target,
+        var_limit=var_limit, initial_capital=initial_capital, export_csv=export_csv,
     )
 
 
@@ -193,24 +218,13 @@ def run_custom_paper_trading(
     initial_capital: float = INITIAL_PAPER_CAPITAL,
 ) -> tuple:
     """Simulation Paper Trading sur les dernieres seances Test d'un jeu de donnees personnalise."""
-    feat_df = custom_bundle["feat_df"]
-    garch_df = custom_bundle["garch_df"]
     preds_df = custom_bundle["ml_reg_df"] if is_regression else custom_bundle["ml_df"]
-
-    merged = preds_df.join(garch_df[["sigma_pred", "var_95", "es_95"]], how="inner")
-    merged = merged.join(feat_df[["close_qqq", "vol_20"]], how="inner")
-    test_df = merged[merged["split"] == "test"].copy()
-
-    n_sessions = max(5, min(int(n_sessions), len(test_df)))
-    paper_df = test_df.iloc[-n_sessions:].copy()
-    signal_col = f"pred_ret_{model_name}" if is_regression else f"prob_{model_name}"
-    if signal_col not in paper_df.columns:
-        raise ValueError(f"Modele '{model_name}' introuvable dans les previsions personnalisees.")
-
-    return _simulate_from_dataframe(
-        paper_df, signal_col, use_risk_filter, theta_buy, sigma_target, var_limit,
-        initial_capital, export_csv=False, is_regression=is_regression,
-        min_expected_ret=min_expected_ret
+    return run_paper_trading_from_frames(
+        feat_df=custom_bundle["feat_df"], garch_df=custom_bundle["garch_df"], preds_df=preds_df,
+        model_name=model_name, is_regression=is_regression, n_sessions=n_sessions,
+        use_risk_filter=use_risk_filter, theta_buy=theta_buy,
+        min_expected_ret=min_expected_ret, sigma_target=sigma_target,
+        var_limit=var_limit, initial_capital=initial_capital, export_csv=False,
     )
 
 

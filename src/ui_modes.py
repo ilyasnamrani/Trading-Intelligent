@@ -6,27 +6,27 @@ et de traduction en langage courant des indicateurs financiers/quantitatifs.
 import pandas as pd
 
 USER_MODES = [
-    "🌱 Débutant — Je découvre sans jargon",
-    "🧭 Intermédiaire — J'explore les modèles",
-    "🔬 Expert — Mes données & paramètres",
+    "Débutant — Je découvre sans jargon",
+    "Intermédiaire — J'explore les modèles",
+    "Expert — Mes données & paramètres",
 ]
 
 RISK_PROFILES = {
-    "🛡️ Prudent (priorité à la sécurité)": {
+    "Prudent (priorité à la sécurité)": {
         "theta_buy": 0.51,
         "min_expected_ret": 0.0004,
         "sigma_target": 0.0150,
         "var_limit": 0.0375,
         "desc": "Investit moins quand le marché s'agite et coupe rapidement l'exposition si le risque grimpe.",
     },
-    "⚖️ Équilibré (recommandé)": {
+    "Équilibré (recommandé)": {
         "theta_buy": 0.49,
         "min_expected_ret": 0.0002,
         "sigma_target": 0.0200,
         "var_limit": 0.0450,
         "desc": "Bon compromis entre recherche de gain et protection contre les fortes chutes.",
     },
-    "🚀 Dynamique (plus offensif)": {
+    "Dynamique (plus offensif)": {
         "theta_buy": 0.48,
         "min_expected_ret": 0.0,
         "sigma_target": 0.0250,
@@ -83,7 +83,7 @@ def describe_market_weather(sigma_pred: float, var_95: float, var_limit: float) 
     """Traduit la volatilite GARCH et la VaR en meteo de marche comprehensible."""
     if var_95 > var_limit or sigma_pred >= 0.025:
         return {
-            "statut": "🔴 Tempête / Marché très agité",
+            "statut": "Tempête / Marché très agité",
             "niveau": "Eleve",
             "message": (
                 f"Les mouvements récents sont forts (variation typique ≈ ±{sigma_pred*100:.1f} % / jour). "
@@ -92,7 +92,7 @@ def describe_market_weather(sigma_pred: float, var_95: float, var_limit: float) 
         }
     if sigma_pred >= 0.015:
         return {
-            "statut": "🟠 Temps changeant / Vigilance",
+            "statut": "Temps changeant / Vigilance",
             "niveau": "Modere",
             "message": (
                 f"Le marché bouge modérément (≈ ±{sigma_pred*100:.1f} % / jour). "
@@ -100,7 +100,7 @@ def describe_market_weather(sigma_pred: float, var_95: float, var_limit: float) 
             ),
         }
     return {
-        "statut": "🟢 Ciel calme / Marché serein",
+        "statut": "Ciel calme / Marché serein",
         "niveau": "Calme",
         "message": (
             f"Les variations quotidiennes restent faibles (≈ ±{sigma_pred*100:.1f} % / jour). "
@@ -115,25 +115,25 @@ def explain_decision_plain(weight: float, sigma_pred: float, var_95: float, var_
     pct_cash = round((1.0 - weight) * 100.0, 1)
     if weight <= 0.0:
         if "VAR" in signal_label or var_95 > var_limit:
-            titre = "🛡️ Rester à l'abri (100 % en sécurité)"
+            titre = "Rester à l'abri (100 % en sécurité)"
             explication = (
                 "Le risque de forte baisse dépasse le seuil de sécurité. "
                 "L'application garde tout votre argent en liquide (0 % exposé) en attendant le retour au calme."
             )
         else:
-            titre = "⏸️ Attendre (100 % en liquide)"
+            titre = "Attendre (100 % en liquide)"
             explication = (
                 "Les modèles n'identifient pas un gain potentiel suffisant pour compenser les frais de transaction. "
                 "Mieux vaut ne pas acheter pour cette séance."
             )
     elif weight >= 0.99:
-        titre = f"📈 Investir pleinement ({pct_invest:.0f} %)"
+        titre = f"Investir pleinement ({pct_invest:.0f} %)"
         explication = (
             "Les signaux sont positifs et le marché est suffisamment calme : "
             "l'application investit la quasi-totalité du capital."
         )
     else:
-        titre = f"⚖️ Investir prudemment ({pct_invest:.0f} % investi / {pct_cash:.0f} % en sécurité)"
+        titre = f"Investir prudemment ({pct_invest:.0f} % investi / {pct_cash:.0f} % en sécurité)"
         explication = (
             f"La tendance prévue est positive, mais le marché bouge un peu (≈ ±{sigma_pred*100:.1f} % / jour). "
             f"L'application n'engage que {pct_invest:.0f} % et garde {pct_cash:.0f} % à l'abri."
@@ -181,9 +181,9 @@ def build_beginner_comparison_table(m_dyn: dict, m_fix: dict, m_bh: dict, user_c
     """
     rows = []
     for label, m in [
-        ("🛡️ Stratégie IA + Bouclier Automatique", m_dyn),
-        ("⚡ Stratégie IA (Sans Bouclier)", m_fix),
-        ("💤 Laisser dormir sur le marché", m_bh),
+        ("Stratégie IA + Bouclier Automatique", m_dyn),
+        ("Stratégie IA (Sans Bouclier)", m_fix),
+        ("Laisser dormir sur le marché", m_bh),
     ]:
         gain = m["Capital_Final_$"] - user_capital
         var_usd = user_capital * (m["VaR95_Portf_%"] / 100.0)

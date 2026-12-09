@@ -49,7 +49,8 @@ for _attempt in range(2):
             run_simulation, compute_backtest_metrics, evaluate_volatility_regimes,
             INITIAL_CAPITAL, COST_NOMINAL, COST_DOUBLED
         )
-        from paper import run_paper_trading_simulation, run_live_paper_trading, run_custom_paper_trading
+        from paper import run_paper_trading_simulation, run_live_paper_trading, run_custom_paper_trading, run_paper_trading_from_frames
+        from live_data import load_live_market_bundle
         from custom_data import load_uploaded_dataframe, detect_ohlcv_columns, run_custom_pipeline
         from retraining import (
             RETRAIN_PERIOD_OPTIONS,
@@ -74,14 +75,13 @@ for _attempt in range(2):
     except ImportError:
         if _attempt == 1:
             raise
-        for _m_name in ("data", "risk", "strategy", "backtest", "models.dl_models", "models.ml_models", "paper", "custom_data", "retraining", "ui_modes"):
+        for _m_name in ("data", "risk", "strategy", "backtest", "models.dl_models", "models.ml_models", "live_data", "paper", "custom_data", "retraining", "ui_modes"):
             if _m_name in sys.modules:
                 importlib.reload(sys.modules[_m_name])
 
 # ─── CONFIGURATION STREAMLIT ─────────────────────────────────────────────────
 st.set_page_config(
     page_title="QUANT LAB | Trading Intelligent (B01 · QQQ)",
-    page_icon="📈",
     layout="wide",
     initial_sidebar_state="expanded",
 )
@@ -109,9 +109,19 @@ def load_all_data():
     return feat, garch, ml, ml_reg, cls_metrics, reg_metrics, qqq_raw, spy_raw
 
 
-# ─── BARRE LATERALE (3 MODES UTILISATEURS & NAVIGATION) ───────────────────────
+@st.cache_data(ttl=1800, show_spinner="Actualisation des données du marché LIVE (Yahoo Finance)...")
+def get_live_market_data():
+    feat, garch, ml, ml_reg, _, _, qqq_r, spy_r = load_all_data()
+    return load_live_market_bundle(qqq_r, spy_r, feat, garch, ml, ml_reg, log_audit=False)
+
+
+feat_df, garch_df, ml_df, ml_reg_df, cls_metrics_df, reg_metrics_df, qqq_raw, spy_raw = load_all_data()
+live_bundle = None
+
+
+# ─── BARRE LATERALE (3 MODES UTILISATEURS & LIVE PAR DEFAUT) ──────────────────
 with st.sidebar:
-    st.title("📈 QUANT LAB")
+    st.title("QUANT LAB")
     st.caption("Variante **B01 · QQQ (Nasdaq-100)** vs **SPY**")
     st.markdown("---")
 
@@ -128,37 +138,47 @@ with st.sidebar:
     else:
         is_custom_active = False
         if mode_key == "intermediaire":
-            st.caption("💡 Passez en **Mode Expert** pour déposer vos propres fichiers CSV/Excel.")
+            st.caption("Astuce : passez en **Mode Expert** pour déposer vos propres fichiers CSV/Excel.")
 
-    if mode_key == "debutant":
+    if not is_custom_active:
+        demo_mode = st.toggle(
+            "Mode DEMO hors-ligne (snapshots gelés)",
+            value=False,
+            help="Désactivé par défaut : tous les profils utilisent les nouvelles données LIVE du marché.",
+        )
+        if not demo_mode:
+            live_bundle = get_live_market_data()
+            if live_bundle.get("live_ok"):
+                st.success(
+                    f"**LIVE actif** (jusqu'au {live_bundle['last_date']} | "
+                    f"+{live_bundle['new_sessions_count']} séances)"
+                )
+            else:
+                st.warning(f"Live indisponible ({live_bundle.get('reason', 'hors-ligne')}). Repli sur snapshot gelé.")
+            if st.button("Actualiser les données LIVE", use_container_width=True):
+                get_live_market_data.clear()
+                st.rerun()
+        else:
+            st.info("Mode DEMO hors-ligne actif (snapshots gelés)")
+    else:
         demo_mode = True
-        st.success("Mode Découverte actif (données du projet)")
-        st.markdown("---")
+        if st.session_state.get("custom_bundle") is not None:
+            cb = st.session_state["custom_bundle"]
+            st.success(f"Données actives : **{cb['asset_name']}** ({len(cb['feat_df'])} séances)")
+        else:
+            st.warning("Déposez vos données dans **01 — Market Data**.")
+
+    st.markdown("---")
+    if mode_key == "debutant":
         page = st.radio(
             "Menu Débutant",
             [
-                "🏠 Conseil & Résultats (Simple)",
-                "🧪 Simuler mes 10 derniers jours",
-                "📖 Comprendre les termes",
+                "Conseil & Résultats (Simple)",
+                "Simuler mes 10 derniers jours",
+                "Comprendre les termes",
             ],
         )
     else:
-        if not is_custom_active:
-            demo_mode = st.toggle("Mode DEMO hors-ligne (snapshots gelés)", value=True,
-                                  help="Utilise les donnees locales gelees pour garantir la demonstration sans reseau.")
-            if demo_mode:
-                st.success("Mode DEMO actif (100% hors-ligne)")
-            else:
-                st.info("Mode Live actif (Yahoo Finance)")
-        else:
-            demo_mode = True
-            if st.session_state.get("custom_bundle") is not None:
-                cb = st.session_state["custom_bundle"]
-                st.success(f"Données actives : **{cb['asset_name']}** ({len(cb['feat_df'])} séances)")
-            else:
-                st.warning("Déposez vos données dans **01 — Market Data**.")
-
-        st.markdown("---")
         page = st.radio(
             "Navigation des 6 Espaces",
             [
@@ -174,7 +194,6 @@ with st.sidebar:
     st.caption("Binôme : Namrani Ilyas & Atattou Youssef\nEncadrant : Pr. Tawfik Masrour")
 
 
-feat_df, garch_df, ml_df, ml_reg_df, cls_metrics_df, reg_metrics_df, qqq_raw, spy_raw = load_all_data()
 custom_bundle = st.session_state.get("custom_bundle")
 
 if is_custom_active and custom_bundle is not None:
@@ -195,6 +214,14 @@ if is_custom_active and custom_bundle is not None:
     active_asset_label = custom_bundle["asset_name"]
     active_bench_label = custom_bundle["bench_name"]
 else:
+    if not demo_mode and live_bundle is not None and live_bundle.get("live_ok"):
+        qqq_raw = live_bundle["qqq_raw"]
+        spy_raw = live_bundle["spy_raw"]
+        feat_df = live_bundle["feat_df"]
+        garch_df = live_bundle["garch_df"]
+        ml_df = live_bundle["ml_df"]
+        if not live_bundle["ml_reg_df"].empty:
+            ml_reg_df = live_bundle["ml_reg_df"]
     cls_champions = ["PyTorch_GRU", "Random_Forest", "Logistic_L2_Ridge"]
     reg_champions = ["PyTorch_LSTM_Reg", "Lasso_Regressor", "Decision_Tree_Reg"]
     active_asset_label = "QQQ"
@@ -205,7 +232,7 @@ else:
 # MODE 1 — DEBUTANT (SANS JARGON FINANCIER)
 # ═══════════════════════════════════════════════════════════════════════════════
 if mode_key == "debutant":
-    st.title("🌱 Assistant d'Investissement Intelligent — Mode Découverte")
+    st.title("Assistant d'Investissement Intelligent — Mode Découverte")
     st.caption(
         "Interface simplifiée sans jargon technique : vous choisissez votre budget et votre niveau de prudence, "
         "l'application s'occupe automatiquement des calculs complexes."
@@ -223,7 +250,7 @@ if mode_key == "debutant":
     st.info(f"**Profil choisi :** {prof['desc']}")
     scale = user_capital / INITIAL_CAPITAL
 
-    if page == "🏠 Conseil & Résultats (Simple)":
+    if page == "Conseil & Résultats (Simple)":
         if "direction" in ai_goal:
             merged_b = ml_df.join(garch_df[["sigma_pred", "var_95", "es_95"]], how="inner")
             test_b = merged_b[merged_b["split"] == "test"].copy()
@@ -297,11 +324,16 @@ if mode_key == "debutant":
         st.subheader("3. Résumé complet Profit & Risque en français simple")
         st.dataframe(build_beginner_comparison_table(m_dyn, m_fix, m_bh, user_capital), use_container_width=True)
 
-    elif page == "🧪 Simuler mes 10 derniers jours":
+    elif page == "Simuler mes 10 derniers jours":
         st.subheader("Simulation concrète sur les 10 dernières séances observées")
-        pt_mod = "PyTorch_GRU" if "direction" in ai_goal else "PyTorch_LSTM_Reg"
-        j_raw, s_raw = run_paper_trading_simulation(
+        is_reg_b = "rendement" in ai_goal
+        pt_mod = "PyTorch_LSTM_Reg" if is_reg_b else "PyTorch_GRU"
+        j_raw, s_raw = run_paper_trading_from_frames(
+            feat_df=feat_df,
+            garch_df=garch_df,
+            preds_df=ml_reg_df if is_reg_b else ml_df,
             model_name=pt_mod,
+            is_regression=is_reg_b,
             n_sessions=10,
             use_risk_filter=True,
             theta_buy=prof["theta_buy"],
@@ -321,7 +353,7 @@ if mode_key == "debutant":
         st.dataframe(j_simple, use_container_width=True)
 
     else:
-        st.subheader("📖 Comprendre le vocabulaire du projet en français simple")
+        st.subheader("Comprendre le vocabulaire du projet en français simple")
         st.write("Voici la traduction des termes financiers utilisés dans les modes Intermédiaire et Expert :")
         st.table(pd.DataFrame(BEGINNER_GLOSSARY))
 
@@ -342,7 +374,7 @@ if page == "01 — Market Data":
         )
         sample_csv = "Date,Close,Open,High,Low,Volume\n2024-01-02,100.5,100.0,101.2,99.8,1250000\n2024-01-03,101.2,100.6,101.8,100.3,1180000\n"
         st.download_button(
-            "⬇️ Télécharger un gabarit CSV exemple",
+            "Télécharger un gabarit CSV exemple",
             data=sample_csv.encode("utf-8"),
             file_name="modele_donnees_personnalisees.csv",
             mime="text/csv",
@@ -392,7 +424,7 @@ if page == "01 — Market Data":
                 val_pct = sc2.slider("% Validation", 15, 30, 20, 5)
                 include_dl_custom = sc3.checkbox("Inclure Deep Learning PyTorch (plus lent)", value=True)
 
-                if st.button("🚀 Lancer Audit, GARCH & Modèles sur mes données", type="primary"):
+                if st.button("Lancer Audit, GARCH & Modèles sur mes données", type="primary"):
                     mapping = {
                         "date": date_col,
                         "close": close_col,
@@ -462,30 +494,11 @@ if page == "01 — Market Data":
         raw_disp_spy = spy_raw.copy()
         feat_disp    = feat_df.copy()
 
-        if not demo_mode:
-            try:
-                import yfinance as yf
-                live_q = yf.download("QQQ", start="2026-10-31", auto_adjust=True, progress=False)
-                live_s = yf.download("SPY", start="2026-10-31", auto_adjust=True, progress=False)
-                if isinstance(live_q.columns, pd.MultiIndex):
-                    live_q.columns = live_q.columns.get_level_values(0)
-                if isinstance(live_s.columns, pd.MultiIndex):
-                    live_s.columns = live_s.columns.get_level_values(0)
-                if not live_q.empty and not live_s.empty:
-                    raw_disp_qqq = clean_data(pd.concat([qqq_raw, live_q]), "QQQ")
-                    raw_disp_spy = clean_data(pd.concat([spy_raw, live_s]), "SPY")
-                    tmp_feat = pd.DataFrame(index=raw_disp_qqq.index)
-                    tmp_feat["close_qqq"] = raw_disp_qqq["Close"]
-                    tmp_feat["close_spy"] = raw_disp_spy["Close"].reindex(raw_disp_qqq.index, method="ffill")
-                    tmp_feat["r_qqq"] = np.log(tmp_feat["close_qqq"] / tmp_feat["close_qqq"].shift(1))
-                    tmp_feat["r_spy"] = np.log(tmp_feat["close_spy"] / tmp_feat["close_spy"].shift(1))
-                    feat_disp = tmp_feat.dropna()
-                    st.success(
-                        f"Mode Live : **{len(live_q)} nouvelle(s) séance(s)** ajoutée(s) et nettoyée(s) "
-                        f"(jusqu'au {raw_disp_qqq.index.max().strftime('%Y-%m-%d')})."
-                    )
-            except Exception as e:
-                st.warning(f"Mode Live indisponible ({e}). Affichage du snapshot gelé.")
+        if not demo_mode and live_bundle is not None and live_bundle.get("live_ok"):
+            st.success(
+                f"Mode Live actif : **{live_bundle['new_sessions_count']} nouvelle(s) séance(s) récente(s)** "
+                f"intégrée(s) depuis Yahoo Finance (jusqu'au **{live_bundle['last_date']}**)."
+            )
 
         st.markdown(
             f"**Source :** Yahoo Finance (`yfinance`, prix ajustés dividendes/splits) | "
@@ -501,7 +514,7 @@ if page == "01 — Market Data":
         with col3:
             end_d = st.date_input("Date de fin", value=max_d, min_value=min_d, max_value=max_d)
 
-        if st.button("🔄 Exécuter Audit & Nettoyage Contrôlé (`audit_quality` + `clean_data`)"):
+        if st.button("Exécuter Audit & Nettoyage Contrôlé (`audit_quality` + `clean_data`)"):
             with st.spinner("Audit qualité et nettoyage en cours..."):
                 rep_q = audit_quality(raw_disp_qqq, "QQQ")
                 rep_s = audit_quality(raw_disp_spy, "SPY")
@@ -547,7 +560,7 @@ if page == "01 — Market Data":
 
 
 if is_custom_active and custom_bundle is None and page != "01 — Market Data":
-    st.warning("⚠️ Aucun jeu de données personnalisé n'a encore été chargé. Rendez-vous dans **01 — Market Data** pour déposer votre fichier CSV/Excel et lancer l'entraînement.")
+    st.warning("Aucun jeu de données personnalisé n'a encore été chargé. Rendez-vous dans **01 — Market Data** pour déposer votre fichier CSV/Excel et lancer l'entraînement.")
     st.stop()
 
 
@@ -561,7 +574,7 @@ if page == "02 — Model Laboratory":
         "Économétrie (ARIMA / SARIMAX — D03)",
         "ML & DL Classification (D05)",
         "ML & DL Non-Classifiants / Régression (D05)",
-        "🔄 Ré-entraînement Périodique (Walk-Forward)",
+        "Ré-entraînement Périodique (Walk-Forward)",
         "Prévisions Datées & Inspection"
     ])
 
@@ -586,7 +599,7 @@ if page == "02 — Model Laboratory":
     with tab_mldl:
         if mode_key == "intermediaire":
             st.info(
-                "💡 **Comment lire ce tableau ?** Chaque modèle essaie de deviner si demain sera positif ou négatif. "
+                "**Comment lire ce tableau ?** Chaque modèle essaie de deviner si demain sera positif ou négatif. "
                 "**Hit Ratio / Accuracy** = % de bonnes réponses (50 % = hasard). **Macro F1** vérifie que le modèle ne prédit pas toujours la même chose."
             )
         st.subheader("Benchmark Classification : Modèles ML + Architectures PyTorch")
@@ -611,7 +624,7 @@ if page == "02 — Model Laboratory":
     with tab_reg:
         if mode_key == "intermediaire":
             st.info(
-                "💡 **Comment lire ce tableau ?** Ici les modèles prédisent la **variation exacte en %** de demain. "
+                "**Comment lire ce tableau ?** Ici les modèles prédisent la **variation exacte en %** de demain. "
                 "**RMSE / MAE** = marge d'erreur moyenne (plus c'est bas, mieux c'est). **Hit Ratio** = % de fois où le signe (+ ou -) était juste."
             )
         st.subheader("Benchmark Non-Classifiant : Prédiction du Rendement Continu $\\hat{r}_{t+1}$")
@@ -640,7 +653,7 @@ if page == "02 — Model Laboratory":
                 st.image(d05_reg_fig, caption="D05 — Benchmark Non-Classifiant (Régression sur r_{t+1})", use_container_width=True)
 
     with tab_wf:
-        st.subheader("🔄 Ré-entraînement Périodique sur Nouvelles Données (Walk-Forward)")
+        st.subheader("Ré-entraînement Périodique sur Nouvelles Données (Walk-Forward)")
         st.info(
             "**Pourquoi ré-entraîner tous les 21 jours (Mensuel recommandé) ?**\n"
             "Un modèle figé finit par se dégrader lorsque le régime de marché change (*concept drift*). "
@@ -661,7 +674,7 @@ if page == "02 — Model Laboratory":
             key="wf_model_sel",
         )
 
-        if st.button("🔄 Lancer la simulation Walk-Forward (Modèle Figé vs Ré-entraîné)", type="primary"):
+        if st.button("Lancer la simulation Walk-Forward (Modèle Figé vs Ré-entraîné)", type="primary"):
             try:
                 with st.spinner(f"Ré-entraînement périodique tous les {wf_period} jours en cours..."):
                     if is_custom_active:
@@ -669,8 +682,8 @@ if page == "02 — Model Laboratory":
                         wf_feat_cols = custom_bundle["feature_cols"]
                         wf_eval_dates = custom_bundle["splits"]["idx_test"]
                     else:
-                        wf_feat_df, wf_feat_cols = build_ml_dataset()
-                        wf_eval_dates = ml_df[ml_df["split"] == "test"].index
+                        wf_feat_df, wf_feat_cols = build_ml_dataset(df=feat_df, garch_df=garch_df)
+                        wf_eval_dates = ml_df[(ml_df["split"] == "test") & (ml_df.index.isin(wf_feat_df.index))].index
 
                     wf_res = run_walk_forward_retraining(
                         feat_df=wf_feat_df,
@@ -724,7 +737,7 @@ elif page == "03 — Risk Management":
     st.header(f"03 — Risk Management ({active_asset_label}) : Volatilité GARCH(1,1), VaR & ES")
     if mode_key == "intermediaire":
         st.info(
-            "💡 **En clair :** **GARCH** estime la *météo* (agitation) de demain ; **VaR 95 %** indique la perte maximale dans 19 jours sur 20 ; "
+            "**En clair :** **GARCH** estime la *météo* (agitation) de demain ; **VaR 95 %** indique la perte maximale dans 19 jours sur 20 ; "
             "**ES 95 %** mesure la perte moyenne si l'on tombe dans les 5 % pires jours de crise."
         )
 
@@ -764,7 +777,7 @@ elif page == "04 — Trading Strategy":
     st.header(f"04 — Trading Strategy ({active_asset_label}) : Règle Décisionnelle (Long / Cash)")
     if mode_key == "intermediaire":
         st.info(
-            "💡 **Comment fonctionne la règle ?** Si l'IA n'est pas assez confiante (sous le seuil), on garde l'argent en sécurité (Cash). "
+            "**Comment fonctionne la règle ?** Si l'IA n'est pas assez confiante (sous le seuil), on garde l'argent en sécurité (Cash). "
             "Si le signal est bon mais que le risque de chute (**VaR 95 %**) dépasse la limite d'urgence, on reste aussi en Cash ; sinon on ajuste la part investie selon l'agitation du marché (**GARCH**)."
         )
 
@@ -901,7 +914,7 @@ elif page == "05 — Backtesting":
     st.subheader("Statistiques Nettes Comparatives")
     if mode_key == "intermediaire":
         st.caption(
-            "💡 **Sharpe** = gain obtenu par unité de risque pris (> 1 = bon) | "
+            "**Sharpe** = gain obtenu par unité de risque pris (> 1 = bon) | "
             "**Max Drawdown** = pire chute du portefeuille entre un sommet et un creux | "
             "**VaR95 / ES95** = pertes extrêmes quotidiennes."
         )
@@ -912,7 +925,7 @@ elif page == "05 — Backtesting":
     st.dataframe(reg_df, use_container_width=True)
 
     csv_bytes = journal_dyn.to_csv(index=False).encode("utf-8")
-    st.download_button("⬇️ Télécharger le Journal des Trades (CSV)", data=csv_bytes,
+    st.download_button("Télécharger le Journal des Trades (CSV)", data=csv_bytes,
                        file_name=f"trade_journal_{bt_model}.csv", mime="text/csv")
 
 
@@ -923,7 +936,7 @@ elif page == "06 — Paper Trading":
     st.header(f"06 — Paper Trading ({active_asset_label}) : Simulation sur Séances Récentes")
     if mode_key == "intermediaire":
         st.info(
-            "💡 **En clair :** Le Paper Trading simule jour après jour les ordres fictifs (Achat / Vente / Maintien) "
+            "**En clair :** Le Paper Trading simule jour après jour les ordres fictifs (Achat / Vente / Maintien) "
             "avec des frais réalistes de **0,10 %** par mouvement, sans aucun argent réel."
         )
 
@@ -951,7 +964,22 @@ elif page == "06 — Paper Trading":
             n_sessions=n_sess,
             use_risk_filter=pt_garch,
         )
-    elif demo_mode:
+    elif not demo_mode and live_bundle is not None and live_bundle.get("live_ok"):
+        st.success(
+            f"Mode Live actif : simulation sur les **{n_sess} dernières séances actuelles** "
+            f"(jusqu'au **{live_bundle['last_date']}**) !"
+        )
+        journal_pt, summary_pt = run_paper_trading_from_frames(
+            feat_df=feat_df,
+            garch_df=garch_df,
+            preds_df=ml_reg_df if is_reg_pt else ml_df,
+            model_name=pt_model,
+            is_regression=is_reg_pt,
+            n_sessions=n_sess,
+            use_risk_filter=pt_garch,
+            export_csv=True,
+        )
+    else:
         st.info(
             "**Mode DEMO hors-ligne actif :** simulation reproductible sur les dernières séances observées "
             "du snapshot gelé (aucun argent réel, aucune clé API exposée)."
@@ -959,21 +987,6 @@ elif page == "06 — Paper Trading":
         journal_pt, summary_pt = run_paper_trading_simulation(
             model_name=pt_model, n_sessions=n_sess, use_risk_filter=pt_garch, export_csv=True
         )
-    else:
-        try:
-            with st.spinner("Téléchargement des nouvelles séances Yahoo Finance, audit et inférence en cours..."):
-                journal_pt, summary_pt = run_live_paper_trading(
-                    model_name=pt_model, n_sessions=n_sess, use_risk_filter=pt_garch, export_csv=True
-                )
-            st.success(
-                f"Mode Live actif : **{summary_pt['nb_seances']} nouvelles séances réelles** "
-                f"simulées du {journal_pt['Date'].iloc[0]} au {journal_pt['Date'].iloc[-1]} !"
-            )
-        except Exception as e:
-            st.warning(f"Mode Live indisponible ({e}). Basculement automatique sur le Mode DEMO gelé.")
-            journal_pt, summary_pt = run_paper_trading_simulation(
-                model_name=pt_model, n_sessions=n_sess, use_risk_filter=pt_garch, export_csv=True
-            )
 
     k1, k2, k3, k4 = st.columns(4)
     k1.metric("Séances documentées", summary_pt["nb_seances"])
@@ -985,17 +998,17 @@ elif page == "06 — Paper Trading":
     st.dataframe(journal_pt, use_container_width=True)
 
     pt_csv = journal_pt.to_csv(index=False).encode("utf-8")
-    st.download_button("⬇️ Exporter le Journal Paper Trading (CSV)", data=pt_csv,
+    st.download_button("Exporter le Journal Paper Trading (CSV)", data=pt_csv,
                        file_name="paper_trading_journal.csv", mime="text/csv")
 
     st.markdown("---")
-    st.subheader("🔄 Suivi du Ré-entraînement Périodique (`model_registry.json`)")
+    st.subheader("Suivi du Ré-entraînement Périodique (`model_registry.json`)")
     if is_custom_active:
         st.info(
             f"**Jeu de données personnalisé ({active_asset_label}) :** entraîné sur {len(custom_bundle['splits']['idx_train'])} séances Train "
             f"(jusqu'au {custom_bundle['split_dates']['train_end']}). "
             f"Pour simuler un ré-entraînement périodique tous les {DEFAULT_RETRAIN_PERIOD} jours sur la fenêtre Test, "
-            "utilisez l'onglet **🔄 Ré-entraînement Périodique (Walk-Forward)** dans **02 — Model Laboratory**."
+            "utilisez l'onglet **Ré-entraînement Périodique (Walk-Forward)** dans **02 — Model Laboratory**."
         )
     else:
         reg_status = check_retraining_needed(
@@ -1007,10 +1020,10 @@ elif page == "06 — Paper Trading":
         r1.metric("Dernier entraînement enregistré", reg_status["last_trained_date"])
         r2.metric("Nouvelles séances accumulées", reg_status["new_sessions"], f"Seuil = {reg_status['period_days']} séances")
         r3.metric("Statut", "Ré-entraînement requis" if reg_status["needs_retrain"] else "À jour")
-        if reg_status["needs_retrain"] and st.button("🔄 Ré-entraîner maintenant sur les nouvelles séances (Walk-Forward)"):
+        if reg_status["needs_retrain"] and st.button("Ré-entraîner maintenant sur les nouvelles séances (Walk-Forward)"):
             with st.spinner("Ré-entraînement en cours sur l'historique actualisé..."):
-                wf_feat_df, wf_feat_cols = build_ml_dataset()
-                wf_eval_dates = ml_df[ml_df["split"] == "test"].index
+                wf_feat_df, wf_feat_cols = build_ml_dataset(df=feat_df, garch_df=garch_df)
+                wf_eval_dates = ml_df[(ml_df["split"] == "test") & (ml_df.index.isin(wf_feat_df.index))].index
                 wf_live_res = run_walk_forward_retraining(
                     feat_df=wf_feat_df,
                     feature_cols=wf_feat_cols,
