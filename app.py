@@ -18,43 +18,65 @@ Les 6 espaces obligatoires :
 import os
 import sys
 import json
+import importlib
 import numpy as np
 import pandas as pd
 import streamlit as st
 import matplotlib.pyplot as plt
 
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "src"))
-from data import ingest_and_audit, audit_quality, save_audit_record, clean_data, build_features, AUDIT_LOG_PATH
-from strategy import (
-    generate_strategy_weights,
-    generate_regression_strategy_weights,
-    calibrate_strategy_on_validation,
-)
-from backtest import (
-    run_simulation, compute_backtest_metrics, evaluate_volatility_regimes,
-    INITIAL_CAPITAL, COST_NOMINAL, COST_DOUBLED
-)
-from paper import run_paper_trading_simulation, run_live_paper_trading, run_custom_paper_trading
-from custom_data import load_uploaded_dataframe, detect_ohlcv_columns, run_custom_pipeline
-from retraining import (
-    RETRAIN_PERIOD_OPTIONS,
-    DEFAULT_RETRAIN_PERIOD,
-    check_retraining_needed,
-    record_retraining_event,
-    run_walk_forward_retraining,
-)
-from models.ml_models import build_ml_dataset
-from ui_modes import (
-    USER_MODES,
-    RISK_PROFILES,
-    BEGINNER_GLOSSARY,
-    get_mode_key,
-    describe_market_weather,
-    explain_decision_plain,
-    rate_sharpe_plain,
-    simplify_paper_journal,
-    build_beginner_comparison_table,
-)
+_APP_DIR = os.path.dirname(os.path.abspath(__file__))
+_SRC_DIR = os.path.join(_APP_DIR, "src")
+if _SRC_DIR not in sys.path:
+    sys.path.insert(0, _SRC_DIR)
+
+# Evite le shadowing ou un cache perime lors d'un rechargement a chaud (Streamlit Cloud)
+for _m_name in ("data", "risk", "strategy", "backtest", "paper", "custom_data", "retraining", "ui_modes", "models", "models.dl_models", "models.ml_models"):
+    _m_obj = sys.modules.get(_m_name)
+    if _m_obj is not None:
+        _m_file = os.path.abspath(getattr(_m_obj, "__file__", "") or "")
+        if _m_file and not _m_file.startswith(_SRC_DIR):
+            sys.modules.pop(_m_name, None)
+
+for _attempt in range(2):
+    try:
+        from data import ingest_and_audit, audit_quality, save_audit_record, clean_data, build_features, AUDIT_LOG_PATH
+        from strategy import (
+            generate_strategy_weights,
+            generate_regression_strategy_weights,
+            calibrate_strategy_on_validation,
+        )
+        from backtest import (
+            run_simulation, compute_backtest_metrics, evaluate_volatility_regimes,
+            INITIAL_CAPITAL, COST_NOMINAL, COST_DOUBLED
+        )
+        from paper import run_paper_trading_simulation, run_live_paper_trading, run_custom_paper_trading
+        from custom_data import load_uploaded_dataframe, detect_ohlcv_columns, run_custom_pipeline
+        from retraining import (
+            RETRAIN_PERIOD_OPTIONS,
+            DEFAULT_RETRAIN_PERIOD,
+            check_retraining_needed,
+            record_retraining_event,
+            run_walk_forward_retraining,
+        )
+        from models.ml_models import build_ml_dataset
+        from ui_modes import (
+            USER_MODES,
+            RISK_PROFILES,
+            BEGINNER_GLOSSARY,
+            get_mode_key,
+            describe_market_weather,
+            explain_decision_plain,
+            rate_sharpe_plain,
+            simplify_paper_journal,
+            build_beginner_comparison_table,
+        )
+        break
+    except ImportError:
+        if _attempt == 1:
+            raise
+        for _m_name in ("data", "risk", "strategy", "backtest", "models.dl_models", "models.ml_models", "paper", "custom_data", "retraining", "ui_modes"):
+            if _m_name in sys.modules:
+                importlib.reload(sys.modules[_m_name])
 
 # ─── CONFIGURATION STREAMLIT ─────────────────────────────────────────────────
 st.set_page_config(
