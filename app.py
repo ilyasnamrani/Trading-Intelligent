@@ -33,7 +33,7 @@ _LOCAL_MODULES = (
     "data", "risk", "strategy", "backtest",
     "dl_models", "ml_models", "econometric",
     "models", "models.dl_models", "models.ml_models", "models.econometric",
-    "live_data", "paper", "custom_data", "retraining", "ui_modes",
+    "live_data", "paper", "custom_data", "retraining", "ui_modes", "trading_desk",
 )
 
 # Evite le shadowing ou un cache perime lors d'un rechargement a chaud (Streamlit Cloud)
@@ -78,6 +78,20 @@ for _attempt in range(2):
             rate_sharpe_plain,
             simplify_paper_journal,
             build_beginner_comparison_table,
+        )
+        from trading_desk import (
+            DEFAULT_FEE_RATE,
+            PORTFOLIO_PATH,
+            create_portfolio,
+            load_portfolio,
+            save_portfolio,
+            max_buyable_amount,
+            compute_portfolio_valuation,
+            execute_order,
+            compute_ai_rebalance_order,
+            prepare_chart_dataframe,
+            build_trading_platform_chart,
+            build_portfolio_equity_chart,
         )
         break
     except ImportError:
@@ -184,6 +198,7 @@ with st.sidebar:
             "Menu Débutant",
             [
                 "Conseil & Résultats (Simple)",
+                "Trading Virtuel & Graphique",
                 "Simuler mes 10 derniers jours",
                 "Comprendre les termes",
             ],
@@ -236,6 +251,295 @@ else:
     reg_champions = ["PyTorch_LSTM_Reg", "Lasso_Regressor", "Decision_Tree_Reg"]
     active_asset_label = "QQQ"
     active_bench_label = "SPY"
+
+
+def render_interactive_trading_desk(
+    raw_price_df: pd.DataFrame,
+    feat_src: pd.DataFrame,
+    garch_src: pd.DataFrame,
+    ml_src: pd.DataFrame,
+    ml_reg_src: pd.DataFrame,
+    asset_name: str,
+    mode_key: str,
+    default_capital: float = 10_000.0,
+    cls_model: str = "PyTorch_GRU",
+    reg_model: str = "PyTorch_LSTM_Reg",
+    use_reg_ai: bool = False,
+    theta_buy: float = 0.49,
+    min_expected_ret: float = 0.0002,
+    sigma_target: float = 0.02,
+    var_limit: float = 0.045,
+):
+    """Interface de trading virtuel et graphique style TradingView partagee par les 3 niveaux."""
+    price_df = raw_price_df.copy().sort_index()
+    if "Close" not in price_df.columns and "close_qqq" in feat_src.columns:
+        price_df["Close"] = feat_src["close_qqq"]
+
+    if "virtual_portfolio" not in st.session_state:
+        st.session_state["virtual_portfolio"] = load_portfolio(
+            PORTFOLIO_PATH, default_capital=default_capital, asset_name=asset_name
+        )
+    pf = st.session_state["virtual_portfolio"]
+    pf.setdefault("positions", {}).setdefault(asset_name, {"shares": 0.0, "avg_entry_price": 0.0})
+
+    max_replay = min(60, max(0, len(price_df) - 25))
+    if "replay_offset" not in st.session_state:
+        st.session_state["replay_offset"] = 0
+    st.session_state["replay_offset"] = min(st.session_state["replay_offset"], max_replay)
+
+    # Barre de pilotage Replay / Seance Live
+    rp_c1, rp_c2, rp_c3, rp_c4 = st.columns([2, 1, 1, 1])
+    with rp_c1:
+        replay_off = st.slider(
+            "Position temporelle (0 = dernière séance Live ; > 0 = replay pas à pas)",
+            0, max_replay, int(st.session_state["replay_offset"]),
+            key="replay_slider_val",
+        )
+        st.session_state["replay_offset"] = replay_off
+    with rp_c2:
+        if st.button("Replay (-15 séances)", use_container_width=True, disabled=(max_replay < 15)):
+            st.session_state["replay_offset"] = min(15, max_replay)
+            st.rerun()
+    with rp_c3:
+        if st.button("Séance suivante (+1j)", use_container_width=True, disabled=(st.session_state["replay_offset"] <= 0)):
+            st.session_state["replay_offset"] = max(0, st.session_state["replay_offset"] - 1)
+            st.rerun()
+    with rp_c4:
+        if st.button("Revenir au Live", use_container_width=True, disabled=(st.session_state["replay_offset"] == 0)):
+            st.session_state["replay_offset"] = 0
+            st.rerun()
+
+    end_pos = len(price_df) - st.session_state["replay_offset"]
+    view_df = price_df.iloc[:end_pos].copy()
+    exec_ts = view_df.index[-1]
+    exec_date = exec_ts.strftime("%Y-%m-%d")
+    exec_price = float(view_df["Close"].iloc[-1])
+    prev_price = float(view_df["Close"].iloc[-2]) if len(view_df) >= 2 else exec_price
+    day_pct = ((exec_price / prev_price) - 1.0) * 100.0 if prev_price > 0 else 0.0
+
+    # Calcul du signal IA sur la seance affichee (<= exec_ts)
+    ai_weight, ai_reason, ai_sig_lbl = 0.0, "Signal IA indisponible sur cette séance.", "CASH"
+    try:
+        g_sub = garch_src.loc[garch_src.index <= exec_ts, ["sigma_pred", "var_95", "es_95"]]
+        if use_reg_ai and not ml_reg_src.empty and f"pred_ret_{reg_model}" in ml_reg_src.columns:
+            m_sub = ml_reg_src.loc[ml_reg_src.index <= exec_ts].join(g_sub, how="inner")
+            if not m_sub.empty:
+                sig_df = generate_regression_strategy_weights(
+                    m_sub.tail(5), pred_col=f"pred_ret_{reg_model}",
+                    use_risk_filter=True, min_expected_ret=min_expected_ret,
+                    sigma_target=sigma_target, var_limit=var_limit,
+                )
+                ai_weight = float(sig_df["weight"].iloc[-1])
+                ai_reason = str(sig_df["reason"].iloc[-1])
+                ai_sig_lbl = str(sig_df["signal_label"].iloc[-1])
+        elif not ml_src.empty and f"prob_{cls_model}" in ml_src.columns:
+            m_sub = ml_src.loc[ml_src.index <= exec_ts].join(g_sub, how="inner")
+            if not m_sub.empty:
+                sig_df = generate_strategy_weights(
+                    m_sub.tail(5), prob_col=f"prob_{cls_model}",
+                    use_risk_filter=True, theta_buy=theta_buy,
+                    sigma_target=sigma_target, var_limit=var_limit,
+                )
+                ai_weight = float(sig_df["weight"].iloc[-1])
+                ai_reason = str(sig_df["reason"].iloc[-1])
+                ai_sig_lbl = str(sig_df["signal_label"].iloc[-1])
+    except Exception:
+        pass
+
+    val = compute_portfolio_valuation(pf, asset_name, exec_price, current_date=exec_date)
+
+    # Bandeau metriques du portefeuille virtuel
+    k1, k2, k3, k4, k5 = st.columns(5)
+    k1.metric(f"Cours {asset_name} ({exec_date})", f"${exec_price:,.2f}", f"{day_pct:+.2f} %")
+    k2.metric("Portefeuille Total", f"${val['total_equity']:,.2f}", f"{val['total_pnl']:+,.2f} $ ({val['total_pnl_pct']:+.2f} %)")
+    k3.metric("Cash Disponible", f"${val['cash']:,.2f}", f"{(1.0 - val['current_weight'])*100:.1f} % liquide")
+    pos_delta = f"Latent {val['unrealized_pnl']:+,.2f} $ ({val['unrealized_pnl_pct']:+.2f} %)" if val["shares"] > 0 else "Aucune position"
+    k4.metric(f"Position {asset_name}", f"{val['shares']:.4f} parts (${val['position_value']:,.2f})", pos_delta)
+    k5.metric("P&L Réalisé / Frais", f"${val['realized_pnl']:+,.2f}", f"Frais : ${val['total_fees']:,.2f}")
+
+    # Barre d'outils du graphique TradingView
+    ch_c1, ch_c2, ch_c3, ch_c4, ch_c5 = st.columns([2, 1, 1, 1, 1])
+    horizon_map = {"1M (22j)": 22, "3M (63j)": 63, "6M (126j)": 126, "1A (252j)": 252, "2A (504j)": 504}
+    horizon_lbl = ch_c1.selectbox("Horizon graphique", list(horizon_map.keys()), index=2, key=f"hz_{mode_key}")
+    show_sma = ch_c2.checkbox("SMA 20/50", value=True, key=f"sma_{mode_key}")
+    show_bb = ch_c3.checkbox("Bollinger", value=True, key=f"bb_{mode_key}")
+    show_vol = ch_c4.checkbox("Volume", value=True, key=f"vol_{mode_key}")
+    show_rsi = ch_c5.checkbox("RSI (14)", value=(mode_key != "debutant"), key=f"rsi_{mode_key}")
+
+    chart_df = prepare_chart_dataframe(view_df, n_bars=horizon_map[horizon_lbl])
+    chart_spec = build_trading_platform_chart(
+        chart_df, trades=pf.get("trades", []), asset_name=asset_name,
+        show_sma=show_sma, show_bb=show_bb, show_volume=show_vol, show_rsi=show_rsi,
+    )
+    st.altair_chart(chart_spec, use_container_width=True)
+    if mode_key == "debutant":
+        st.caption("Lecture graphique : vert = séance en hausse, rouge = séance en baisse, triangles = vos achats (vert) et ventes (rouge). Vous pouvez zoomer ou glisser sur le graphique.")
+    else:
+        st.caption("Graphique interactif (glisser/zoomer sur l'axe temporel) : chandeliers OHLC, SMA 20 (ambre), SMA 50 (bleu), Bollinger (20, 2σ), marqueurs ACHAT/VENTE, Volume & RSI(14).")
+
+    # Zone passage d'ordres + Assistant IA & Courbe portefeuille
+    col_ord, col_ai = st.columns([1.15, 1.0])
+
+    with col_ord:
+        st.subheader("Passer un Ordre sur votre Portefeuille Virtuel")
+        ord_side = st.radio("Type d'opération", ["Acheter (BUY)", "Vendre (SELL)"], horizontal=True, key=f"side_{mode_key}")
+
+        if "Acheter" in ord_side:
+            max_buy = max_buyable_amount(val["cash"], DEFAULT_FEE_RATE)
+            if max_buy < 1.0:
+                st.warning("Cash insuffisant pour passer un achat. Vendez une part de votre position ou réinitialisez le portefeuille.")
+            else:
+                qb1, qb2, qb3 = st.columns(3)
+                buy_key = f"buy_amt_{mode_key}"
+                if buy_key not in st.session_state:
+                    st.session_state[buy_key] = round(min(max_buy, max(100.0, max_buy * 0.25)), 2)
+                if qb1.button("25 % du Cash", use_container_width=True, key=f"b25_{mode_key}"):
+                    st.session_state[buy_key] = round(max_buy * 0.25, 2)
+                if qb2.button("50 % du Cash", use_container_width=True, key=f"b50_{mode_key}"):
+                    st.session_state[buy_key] = round(max_buy * 0.50, 2)
+                if qb3.button("100 % du Cash", use_container_width=True, key=f"b100_{mode_key}"):
+                    st.session_state[buy_key] = round(max_buy, 2)
+
+                st.session_state[buy_key] = max(1.0, min(float(st.session_state[buy_key]), round(max_buy, 2)))
+                amt_in = st.number_input(
+                    f"Montant à investir en {asset_name} ($)",
+                    min_value=1.0,
+                    max_value=max(1.0, round(max_buy, 2)),
+                    step=100.0,
+                    key=buy_key,
+                )
+                est_shares = amt_in / exec_price
+                est_fee = amt_in * DEFAULT_FEE_RATE
+                st.caption(
+                    f"Aperçu : ~{est_shares:.4f} parts à ${exec_price:,.2f} | "
+                    f"Frais (0,10 %) : ${est_fee:,.2f} | "
+                    f"Cash restant : ${max(0.0, val['cash'] - amt_in - est_fee):,.2f}"
+                )
+                if st.button("Confirmer l'ACHAT", type="primary", use_container_width=True, key=f"exec_buy_{mode_key}"):
+                    try:
+                        new_pf, tr = execute_order(
+                            pf, side="BUY", asset_name=asset_name, price=exec_price,
+                            trade_date=exec_date, amount_usd=amt_in,
+                            note="Ordre manuel",
+                        )
+                        st.session_state["virtual_portfolio"] = new_pf
+                        save_portfolio(new_pf, PORTFOLIO_PATH)
+                        st.success(f"Achat exécuté : {tr['Quantite']} parts de {asset_name} à ${tr['Prix_$']:,.2f} (frais ${tr['Frais_$']:,.2f}).")
+                        st.rerun()
+                    except Exception as exc:
+                        st.error(str(exc))
+        else:
+            held = val["shares"]
+            if held <= 1e-6:
+                st.info(f"Vous ne détenez actuellement aucune part de {asset_name} à vendre.")
+            else:
+                qs1, qs2, qs3 = st.columns(3)
+                sell_key = f"sell_qty_{mode_key}"
+                if sell_key not in st.session_state:
+                    st.session_state[sell_key] = round(held * 0.5, 4)
+                if qs1.button("Vendre 25 %", use_container_width=True, key=f"s25_{mode_key}"):
+                    st.session_state[sell_key] = round(held * 0.25, 4)
+                if qs2.button("Vendre 50 %", use_container_width=True, key=f"s50_{mode_key}"):
+                    st.session_state[sell_key] = round(held * 0.50, 4)
+                if qs3.button("Tout vendre (100 %)", use_container_width=True, key=f"s100_{mode_key}"):
+                    st.session_state[sell_key] = round(held, 4)
+
+                st.session_state[sell_key] = max(0.0001, min(float(st.session_state[sell_key]), float(held)))
+                qty_in = st.number_input(
+                    f"Quantité de {asset_name} à vendre (max {held:.4f})",
+                    min_value=0.0001,
+                    max_value=float(held),
+                    step=max(0.01, round(held / 10.0, 4)),
+                    format="%.4f",
+                    key=sell_key,
+                )
+                gross_s = qty_in * exec_price
+                fee_s = gross_s * DEFAULT_FEE_RATE
+                est_pnl = (exec_price - val["avg_entry_price"]) * qty_in - fee_s
+                st.caption(
+                    f"Produit net : ${gross_s - fee_s:,.2f} (frais ${fee_s:,.2f}) | "
+                    f"Gain/Perte réalisé estimé : {est_pnl:+,.2f} $"
+                )
+                if st.button("Confirmer la VENTE", type="primary", use_container_width=True, key=f"exec_sell_{mode_key}"):
+                    try:
+                        new_pf, tr = execute_order(
+                            pf, side="SELL", asset_name=asset_name, price=exec_price,
+                            trade_date=exec_date, shares=qty_in,
+                            note="Ordre manuel",
+                        )
+                        st.session_state["virtual_portfolio"] = new_pf
+                        save_portfolio(new_pf, PORTFOLIO_PATH)
+                        st.success(f"Vente exécutée : {tr['Quantite']} parts de {asset_name} à ${tr['Prix_$']:,.2f} (P&L {tr['PnL_Realise_$']:+,.2f} $).")
+                        st.rerun()
+                    except Exception as exc:
+                        st.error(str(exc))
+
+    with col_ai:
+        st.subheader("Assistant IA & Évolution du Portefeuille")
+        reb = compute_ai_rebalance_order(pf, asset_name, ai_weight, exec_price, DEFAULT_FEE_RATE)
+        st.info(
+            f"**Recommandation IA ({exec_date}) :** exposition cible **{ai_weight*100:.1f} %** (`{ai_sig_lbl}`).\n\n"
+            f"{ai_reason}\n\n"
+            f"**Ajustement proposé :** {reb['reason']}"
+        )
+        if reb["action"] in ("BUY", "SELL"):
+            btn_lbl = (
+                f"Appliquer le conseil IA : Acheter ${reb['amount_usd']:,.2f}"
+                if reb["action"] == "BUY"
+                else f"Appliquer le conseil IA : Vendre {reb['shares']:.4f} parts"
+            )
+            if st.button(btn_lbl, use_container_width=True, key=f"ai_apply_{mode_key}"):
+                try:
+                    new_pf, _ = execute_order(
+                        pf,
+                        side=reb["action"],
+                        asset_name=asset_name,
+                        price=exec_price,
+                        trade_date=exec_date,
+                        amount_usd=reb["amount_usd"] if reb["action"] == "BUY" else None,
+                        shares=reb["shares"] if reb["action"] == "SELL" else None,
+                        note=f"Rééquilibrage IA ({ai_sig_lbl})",
+                    )
+                    st.session_state["virtual_portfolio"] = new_pf
+                    save_portfolio(new_pf, PORTFOLIO_PATH)
+                    st.rerun()
+                except Exception as exc:
+                    st.error(str(exc))
+
+        eq_chart = build_portfolio_equity_chart(pf, val["total_equity"], exec_date)
+        st.altair_chart(eq_chart, use_container_width=True)
+
+    # Historique des ordres executes & Reinitialisation
+    st.subheader("Carnet de vos Ordres Exécutés")
+    trades_list = pf.get("trades", [])
+    if trades_list:
+        t_df = pd.DataFrame(trades_list).iloc[::-1].reset_index(drop=True)
+        st.dataframe(t_df, use_container_width=True)
+        t_csv = t_df.to_csv(index=False).encode("utf-8")
+        st.download_button(
+            "Télécharger mon Historique de Trading (CSV)",
+            data=t_csv,
+            file_name="historique_trading_virtuel.csv",
+            mime="text/csv",
+            key=f"dl_tr_{mode_key}",
+        )
+    else:
+        st.info("Aucun ordre passé pour le moment. Utilisez le panneau ci-dessus pour effectuer votre premier achat.")
+
+    with st.expander("Réinitialiser ou modifier le capital initial du portefeuille virtuel"):
+        rc1, rc2 = st.columns([2, 1])
+        new_cap = rc1.number_input(
+            "Nouveau capital de départ ($)",
+            min_value=1000, max_value=1_000_000,
+            value=int(default_capital), step=1000,
+            key=f"reset_cap_{mode_key}",
+        )
+        if rc2.button("Réinitialiser le portefeuille", use_container_width=True, key=f"reset_btn_{mode_key}"):
+            fresh = create_portfolio(initial_capital=float(new_cap), asset_name=asset_name)
+            st.session_state["virtual_portfolio"] = fresh
+            save_portfolio(fresh, PORTFOLIO_PATH)
+            st.success(f"Portefeuille réinitialisé à ${new_cap:,.0f}.")
+            st.rerun()
 
 
 # ═══════════════════════════════════════════════════════════════════════════════
@@ -333,6 +637,27 @@ if mode_key == "debutant":
 
         st.subheader("3. Résumé complet Profit & Risque en français simple")
         st.dataframe(build_beginner_comparison_table(m_dyn, m_fix, m_bh, user_capital), use_container_width=True)
+
+    elif page == "Trading Virtuel & Graphique":
+        st.subheader("Plateforme de Trading Virtuel — Acheter, Vendre & Suivre le Graphique")
+        is_reg_b = "rendement" in ai_goal
+        render_interactive_trading_desk(
+            raw_price_df=qqq_raw,
+            feat_src=feat_df,
+            garch_src=garch_df,
+            ml_src=ml_df,
+            ml_reg_src=ml_reg_df,
+            asset_name=active_asset_label,
+            mode_key="debutant",
+            default_capital=float(user_capital),
+            cls_model="PyTorch_GRU",
+            reg_model="PyTorch_LSTM_Reg",
+            use_reg_ai=is_reg_b,
+            theta_buy=prof["theta_buy"],
+            min_expected_ret=prof["min_expected_ret"],
+            sigma_target=prof["sigma_target"],
+            var_limit=prof["var_limit"],
+        )
 
     elif page == "Simuler mes 10 derniers jours":
         st.subheader("Simulation concrète sur les 10 dernières séances observées")
@@ -951,113 +1276,151 @@ elif page == "05 — Backtesting":
 # 06 — PAPER TRADING
 # ═══════════════════════════════════════════════════════════════════════════════
 elif page == "06 — Paper Trading":
-    st.header(f"06 — Paper Trading ({active_asset_label}) : Simulation sur Séances Récentes")
-    if mode_key == "intermediaire":
-        st.info(
-            "**En clair :** Le Paper Trading simule jour après jour les ordres fictifs (Achat / Vente / Maintien) "
-            "avec des frais réalistes de **0,10 %** par mouvement, sans aucun argent réel."
+    st.header(f"06 — Paper Trading ({active_asset_label}) : Plateforme & Simulation")
+    tab_pt_live, tab_pt_auto = st.tabs([
+        "Plateforme de Trading Virtuel (Ordres & Graphique Pro)",
+        "Simulation Automatique IA & Registre (model_registry.json)",
+    ])
+
+    with tab_pt_live:
+        td_raw_df = custom_bundle["raw_asset"] if (is_custom_active and custom_bundle is not None) else qqq_raw
+        tc1, tc2, tc3 = st.columns(3)
+        td_mode = tc1.radio(
+            "Signal IA affiché",
+            ["Classifiant", "Non-Classifiant (Régression)"],
+            horizontal=True,
+            disabled=ml_reg_df.empty,
+            key="td_ai_mode",
+        )
+        td_is_reg = ("Non-Classifiant" in td_mode)
+        td_model = tc2.selectbox(
+            "Modèle de référence IA",
+            reg_champions if td_is_reg else cls_champions,
+            key="td_ai_model",
+        )
+        td_var_lim = tc3.slider("Coupe-circuit VaR 95% (%)", 3.0, 7.0, 4.5, 0.25, key="td_var_lim") / 100.0
+        render_interactive_trading_desk(
+            raw_price_df=td_raw_df,
+            feat_src=feat_df,
+            garch_src=garch_df,
+            ml_src=ml_df,
+            ml_reg_src=ml_reg_df,
+            asset_name=active_asset_label,
+            mode_key=mode_key,
+            default_capital=100_000.0,
+            cls_model=td_model if not td_is_reg else cls_champions[0],
+            reg_model=td_model if td_is_reg else (reg_champions[0] if reg_champions else "PyTorch_LSTM_Reg"),
+            use_reg_ai=td_is_reg,
+            var_limit=td_var_lim,
         )
 
-    pt_mode = st.radio(
-        "Approche prédictive (Paper Trading)",
-        ["Classifiant (Probabilité)", "Non-Classifiant (Régression)"],
-        horizontal=True,
-        disabled=ml_reg_df.empty,
-    )
-    p1, p2, p3 = st.columns(3)
-    is_reg_pt = ("Non-Classifiant" in pt_mode)
-    if not is_reg_pt:
-        pt_model = p1.selectbox("Champion Classification gelé", cls_champions)
-    else:
-        pt_model = p1.selectbox("Champion Régression gelé", reg_champions)
-    n_sess   = p2.slider("Nombre de séances simulées (min. 5)", 5, 30, 10)
-    pt_garch = p3.checkbox("Appliquer contrôle du risque GARCH + VaR", value=True)
+    with tab_pt_auto:
+        if mode_key == "intermediaire":
+            st.info(
+                "**En clair :** Le Paper Trading simule jour après jour les ordres fictifs (Achat / Vente / Maintien) "
+                "avec des frais réalistes de **0,10 %** par mouvement, sans aucun argent réel."
+            )
 
-    if is_custom_active:
-        st.info(f"**Données personnalisées ({active_asset_label}) :** simulation sur les {n_sess} dernières séances de test.")
-        journal_pt, summary_pt = run_custom_paper_trading(
-            custom_bundle=custom_bundle,
-            model_name=pt_model,
-            is_regression=is_reg_pt,
-            n_sessions=n_sess,
-            use_risk_filter=pt_garch,
+        pt_mode = st.radio(
+            "Approche prédictive (Paper Trading)",
+            ["Classifiant (Probabilité)", "Non-Classifiant (Régression)"],
+            horizontal=True,
+            disabled=ml_reg_df.empty,
         )
-    elif not demo_mode and live_bundle is not None and live_bundle.get("live_ok"):
-        st.success(
-            f"Mode Live actif : simulation sur les **{n_sess} dernières séances actuelles** "
-            f"(jusqu'au **{live_bundle['last_date']}**) !"
-        )
-        journal_pt, summary_pt = run_paper_trading_from_frames(
-            feat_df=feat_df,
-            garch_df=garch_df,
-            preds_df=ml_reg_df if is_reg_pt else ml_df,
-            model_name=pt_model,
-            is_regression=is_reg_pt,
-            n_sessions=n_sess,
-            use_risk_filter=pt_garch,
-            export_csv=True,
-        )
-    else:
-        st.info(
-            "**Mode DEMO hors-ligne actif :** simulation reproductible sur les dernières séances observées "
-            "du snapshot gelé (aucun argent réel, aucune clé API exposée)."
-        )
-        journal_pt, summary_pt = run_paper_trading_simulation(
-            model_name=pt_model, n_sessions=n_sess, use_risk_filter=pt_garch, export_csv=True
-        )
+        p1, p2, p3 = st.columns(3)
+        is_reg_pt = ("Non-Classifiant" in pt_mode)
+        if not is_reg_pt:
+            pt_model = p1.selectbox("Champion Classification gelé", cls_champions)
+        else:
+            pt_model = p1.selectbox("Champion Régression gelé", reg_champions)
+        n_sess   = p2.slider("Nombre de séances simulées (min. 5)", 5, 30, 10)
+        pt_garch = p3.checkbox("Appliquer contrôle du risque GARCH + VaR", value=True)
 
-    k1, k2, k3, k4 = st.columns(4)
-    k1.metric("Séances documentées", summary_pt["nb_seances"])
-    k2.metric("Capital Final Virtuel", f"${summary_pt['capital_final']:,.2f}", f"${summary_pt['pnl_total']:+,.2f}")
-    k3.metric("Rendement Période", f"{summary_pt['rendement_%']:+.2f} %")
-    k4.metric("Frais Simulés Totaux", f"${summary_pt['frais_totaux']:,.2f}")
+        if is_custom_active:
+            st.info(f"**Données personnalisées ({active_asset_label}) :** simulation sur les {n_sess} dernières séances de test.")
+            journal_pt, summary_pt = run_custom_paper_trading(
+                custom_bundle=custom_bundle,
+                model_name=pt_model,
+                is_regression=is_reg_pt,
+                n_sessions=n_sess,
+                use_risk_filter=pt_garch,
+            )
+        elif not demo_mode and live_bundle is not None and live_bundle.get("live_ok"):
+            st.success(
+                f"Mode Live actif : simulation sur les **{n_sess} dernières séances actuelles** "
+                f"(jusqu'au **{live_bundle['last_date']}**) !"
+            )
+            journal_pt, summary_pt = run_paper_trading_from_frames(
+                feat_df=feat_df,
+                garch_df=garch_df,
+                preds_df=ml_reg_df if is_reg_pt else ml_df,
+                model_name=pt_model,
+                is_regression=is_reg_pt,
+                n_sessions=n_sess,
+                use_risk_filter=pt_garch,
+                export_csv=True,
+            )
+        else:
+            st.info(
+                "**Mode DEMO hors-ligne actif :** simulation reproductible sur les dernières séances observées "
+                "du snapshot gelé (aucun argent réel, aucune clé API exposée)."
+            )
+            journal_pt, summary_pt = run_paper_trading_simulation(
+                model_name=pt_model, n_sessions=n_sess, use_risk_filter=pt_garch, export_csv=True
+            )
 
-    st.subheader("État du Portefeuille & Ordres Fictifs Datés")
-    st.dataframe(journal_pt, use_container_width=True)
+        k1, k2, k3, k4 = st.columns(4)
+        k1.metric("Séances documentées", summary_pt["nb_seances"])
+        k2.metric("Capital Final Virtuel", f"${summary_pt['capital_final']:,.2f}", f"${summary_pt['pnl_total']:+,.2f}")
+        k3.metric("Rendement Période", f"{summary_pt['rendement_%']:+.2f} %")
+        k4.metric("Frais Simulés Totaux", f"${summary_pt['frais_totaux']:,.2f}")
 
-    pt_csv = journal_pt.to_csv(index=False).encode("utf-8")
-    st.download_button("Exporter le Journal Paper Trading (CSV)", data=pt_csv,
-                       file_name="paper_trading_journal.csv", mime="text/csv")
+        st.subheader("État du Portefeuille & Ordres Fictifs Datés")
+        st.dataframe(journal_pt, use_container_width=True)
 
-    st.markdown("---")
-    st.subheader("Suivi du Ré-entraînement Périodique (`model_registry.json`)")
-    if is_custom_active:
-        st.info(
-            f"**Jeu de données personnalisé ({active_asset_label}) :** entraîné sur {len(custom_bundle['splits']['idx_train'])} séances Train "
-            f"(jusqu'au {custom_bundle['split_dates']['train_end']}). "
-            f"Pour simuler un ré-entraînement périodique tous les {DEFAULT_RETRAIN_PERIOD} jours sur la fenêtre Test, "
-            "utilisez l'onglet **Ré-entraînement Périodique (Walk-Forward)** dans **02 — Model Laboratory**."
-        )
-    else:
-        reg_status = check_retraining_needed(
-            latest_data_date=feat_df.index.max().strftime("%Y-%m-%d"),
-            current_n_sessions=len(feat_df),
-            period_days=DEFAULT_RETRAIN_PERIOD,
-        )
-        r1, r2, r3 = st.columns(3)
-        r1.metric("Dernier entraînement enregistré", reg_status["last_trained_date"])
-        r2.metric("Nouvelles séances accumulées", reg_status["new_sessions"], f"Seuil = {reg_status['period_days']} séances")
-        r3.metric("Statut", "Ré-entraînement requis" if reg_status["needs_retrain"] else "À jour")
-        if reg_status["needs_retrain"] and st.button("Ré-entraîner maintenant sur les nouvelles séances (Walk-Forward)"):
-            with st.spinner("Ré-entraînement en cours sur l'historique actualisé..."):
-                wf_feat_df, wf_feat_cols = build_ml_dataset(df=feat_df, garch_df=garch_df)
-                wf_eval_dates = ml_df[(ml_df["split"] == "test") & (ml_df.index.isin(wf_feat_df.index))].index
-                wf_live_res = run_walk_forward_retraining(
-                    feat_df=wf_feat_df,
-                    feature_cols=wf_feat_cols,
-                    eval_dates=wf_eval_dates,
-                    model_name=pt_model,
-                    is_regression=is_reg_pt,
-                    period_days=DEFAULT_RETRAIN_PERIOD,
-                    retrain_strategy="hybrid",
-                )
-                record_retraining_event(
-                    latest_data_date=feat_df.index.max().strftime("%Y-%m-%d"),
-                    current_n_sessions=len(feat_df),
-                    period_days=DEFAULT_RETRAIN_PERIOD,
-                    models_retrained=[pt_model, "GARCH(1,1)"],
-                    source="paper_trading_auto_trigger",
-                )
-                st.session_state["wf_result"] = wf_live_res
-            st.success("Modèles ré-entraînés et cycle enregistré dans `data/processed/model_registry.json` !")
-            st.rerun()
+        pt_csv = journal_pt.to_csv(index=False).encode("utf-8")
+        st.download_button("Exporter le Journal Paper Trading (CSV)", data=pt_csv,
+                           file_name="paper_trading_journal.csv", mime="text/csv")
+
+        st.markdown("---")
+        st.subheader("Suivi du Ré-entraînement Périodique (`model_registry.json`)")
+        if is_custom_active:
+            st.info(
+                f"**Jeu de données personnalisé ({active_asset_label}) :** entraîné sur {len(custom_bundle['splits']['idx_train'])} séances Train "
+                f"(jusqu'au {custom_bundle['split_dates']['train_end']}). "
+                f"Pour simuler un ré-entraînement périodique tous les {DEFAULT_RETRAIN_PERIOD} jours sur la fenêtre Test, "
+                "utilisez l'onglet **Ré-entraînement Périodique (Walk-Forward)** dans **02 — Model Laboratory**."
+            )
+        else:
+            reg_status = check_retraining_needed(
+                latest_data_date=feat_df.index.max().strftime("%Y-%m-%d"),
+                current_n_sessions=len(feat_df),
+                period_days=DEFAULT_RETRAIN_PERIOD,
+            )
+            r1, r2, r3 = st.columns(3)
+            r1.metric("Dernier entraînement enregistré", reg_status["last_trained_date"])
+            r2.metric("Nouvelles séances accumulées", reg_status["new_sessions"], f"Seuil = {reg_status['period_days']} séances")
+            r3.metric("Statut", "Ré-entraînement requis" if reg_status["needs_retrain"] else "À jour")
+            if reg_status["needs_retrain"] and st.button("Ré-entraîner maintenant sur les nouvelles séances (Walk-Forward)"):
+                with st.spinner("Ré-entraînement en cours sur l'historique actualisé..."):
+                    wf_feat_df, wf_feat_cols = build_ml_dataset(df=feat_df, garch_df=garch_df)
+                    wf_eval_dates = ml_df[(ml_df["split"] == "test") & (ml_df.index.isin(wf_feat_df.index))].index
+                    wf_live_res = run_walk_forward_retraining(
+                        feat_df=wf_feat_df,
+                        feature_cols=wf_feat_cols,
+                        eval_dates=wf_eval_dates,
+                        model_name=pt_model,
+                        is_regression=is_reg_pt,
+                        period_days=DEFAULT_RETRAIN_PERIOD,
+                        retrain_strategy="hybrid",
+                    )
+                    record_retraining_event(
+                        latest_data_date=feat_df.index.max().strftime("%Y-%m-%d"),
+                        current_n_sessions=len(feat_df),
+                        period_days=DEFAULT_RETRAIN_PERIOD,
+                        models_retrained=[pt_model, "GARCH(1,1)"],
+                        source="paper_trading_auto_trigger",
+                    )
+                    st.session_state["wf_result"] = wf_live_res
+                st.success("Modèles ré-entraînés et cycle enregistré dans `data/processed/model_registry.json` !")
+                st.rerun()
