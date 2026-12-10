@@ -29,8 +29,15 @@ _SRC_DIR = os.path.join(_APP_DIR, "src")
 if _SRC_DIR not in sys.path:
     sys.path.insert(0, _SRC_DIR)
 
+_LOCAL_MODULES = (
+    "data", "risk", "strategy", "backtest",
+    "dl_models", "ml_models", "econometric",
+    "models", "models.dl_models", "models.ml_models", "models.econometric",
+    "live_data", "paper", "custom_data", "retraining", "ui_modes",
+)
+
 # Evite le shadowing ou un cache perime lors d'un rechargement a chaud (Streamlit Cloud)
-for _m_name in ("data", "risk", "strategy", "backtest", "paper", "custom_data", "retraining", "ui_modes", "models", "models.dl_models", "models.ml_models"):
+for _m_name in _LOCAL_MODULES:
     _m_obj = sys.modules.get(_m_name)
     if _m_obj is not None:
         _m_file = os.path.abspath(getattr(_m_obj, "__file__", "") or "")
@@ -76,9 +83,9 @@ for _attempt in range(2):
     except ImportError:
         if _attempt == 1:
             raise
-        for _m_name in ("data", "risk", "strategy", "backtest", "models.dl_models", "models.ml_models", "live_data", "paper", "custom_data", "retraining", "ui_modes"):
-            if _m_name in sys.modules:
-                importlib.reload(sys.modules[_m_name])
+        for _m_name in _LOCAL_MODULES:
+            sys.modules.pop(_m_name, None)
+        importlib.invalidate_caches()
 
 # ─── CONFIGURATION STREAMLIT ─────────────────────────────────────────────────
 st.set_page_config(
