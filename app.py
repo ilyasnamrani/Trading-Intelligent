@@ -881,9 +881,25 @@ if page == "01 — Market Data":
         with tab2:
             st.subheader("Rendements Logarithmiques (%)")
             st.line_chart(sub_feat[ret_col] * 100)
+
+            st.subheader(f"Comparatif Live Base 100 : QQQ vs SPY ({start_d} → {end_d})")
+            sub_q = raw_disp_qqq.loc[str(start_d):str(end_d), "Close"]
+            sub_s = raw_disp_spy.loc[str(start_d):str(end_d), "Close"]
+            if not sub_q.empty and not sub_s.empty:
+                base100_df = pd.DataFrame({
+                    "QQQ (Base 100)": (sub_q / sub_q.iloc[0]) * 100.0,
+                    "SPY (Base 100)": (sub_s / sub_s.iloc[0]) * 100.0,
+                })
+                st.line_chart(base100_df)
+
+            if "vol_20" in sub_feat.columns:
+                st.subheader("Volatilité Réalisée 20 jours annualisée (%)")
+                st.line_chart(sub_feat["vol_20"] * np.sqrt(252) * 100.0)
+
             fig_path = os.path.join("reports", "figures", "D02_audit_donnees.png")
             if os.path.exists(fig_path):
-                st.image(fig_path, caption="Audit visuel D02 (QQQ vs SPY)", use_container_width=True)
+                with st.expander("Archive livrable D02 (figure statique générée sur le snapshot gelé au 2026-10-30)"):
+                    st.image(fig_path, caption="Audit visuel D02 (QQQ vs SPY — Snapshot gelé)", use_container_width=True)
         with tab3:
             if os.path.exists(AUDIT_LOG_PATH):
                 with open(AUDIT_LOG_PATH, "r", encoding="utf-8") as f:
@@ -929,7 +945,7 @@ if page == "02 — Model Laboratory":
             )
             d03_fig = os.path.join("reports", "figures", "D03_econometrie_comparatif.png")
             if os.path.exists(d03_fig):
-                st.image(d03_fig, caption="D03 — Évaluation Économétrique", use_container_width=True)
+                st.image(d03_fig, caption="D03 — Évaluation Économétrique (référence sur snapshot gelé au 2026-10-30)", use_container_width=True)
 
     with tab_mldl:
         if mode_key == "intermediaire":
@@ -954,7 +970,7 @@ if page == "02 — Model Laboratory":
         if not is_custom_active:
             d05_fig = os.path.join("reports", "figures", "D05_ml_dl_comparatif.png")
             if os.path.exists(d05_fig):
-                st.image(d05_fig, caption="D05 — Benchmark Classification ML & Deep Learning PyTorch", use_container_width=True)
+                st.image(d05_fig, caption="D05 — Benchmark Classification ML & Deep Learning PyTorch (référence sur snapshot gelé au 2026-10-30)", use_container_width=True)
 
     with tab_reg:
         if mode_key == "intermediaire":
@@ -985,7 +1001,7 @@ if page == "02 — Model Laboratory":
         if not is_custom_active:
             d05_reg_fig = os.path.join("reports", "figures", "D05_regression_comparatif.png")
             if os.path.exists(d05_reg_fig):
-                st.image(d05_reg_fig, caption="D05 — Benchmark Non-Classifiant (Régression sur r_{t+1})", use_container_width=True)
+                st.image(d05_reg_fig, caption="D05 — Benchmark Non-Classifiant (référence sur snapshot gelé au 2026-10-30)", use_container_width=True)
 
     with tab_wf:
         st.subheader("Ré-entraînement Périodique sur Nouvelles Données (Walk-Forward)")
@@ -1095,11 +1111,11 @@ elif page == "03 — Risk Management":
         c4.metric("Effet ARCH (Train)", "CONFIRMÉ" if ar.get("effet_arch") else "FAIBLE", f"p = {ar.get('lm_pvalue', 1.0):.4f}")
     else:
         c1.metric("Distribution retenue", "Student-t", "ν = 4.04 | BIC 4872.91")
-        c2.metric("Volatilité moyenne GARCH", f"{garch_df['sigma_pred'].mean()*100:.2f} % / j", "≈ 27.9 % / an")
+        c2.metric("Volatilité moyenne GARCH", f"{garch_df['sigma_pred'].mean()*100:.2f} % / j", f"≈ {garch_df['sigma_pred'].mean()*np.sqrt(252)*100:.1f} % / an")
         c3.metric("VaR 95% moyenne", f"{garch_df['var_95'].mean()*100:.2f} %", f"ES 95% = {garch_df['es_95'].mean()*100:.2f} %")
         c4.metric("VaR 99% (Kupiec)", "VALIDÉE", "p = 0.751 (0.90% obs.)")
 
-    st.subheader("Volatilité Conditionnelle Prévue vs Seuils de VaR (95% & 99%)")
+    st.subheader(f"Volatilité Conditionnelle Prévue vs Seuils de VaR (jusqu'au {garch_df.index.max().strftime('%Y-%m-%d')})")
     chart_df = pd.DataFrame({
         "Volatilité GARCH σ_{t+1} (%)": garch_df["sigma_pred"] * 100,
         "VaR 95% (%)": garch_df["var_95"] * 100,
@@ -1107,10 +1123,21 @@ elif page == "03 — Risk Management":
     }, index=garch_df.index)
     st.line_chart(chart_df)
 
+    tunnel_join = feat_df[["r_qqq"]].join(garch_df[["var_95", "var_99"]], how="inner")
+    if not tunnel_join.empty:
+        st.subheader(f"Tunnel de Risque Live : Rendements réels vs -VaR 95% / -VaR 99% (jusqu'au {tunnel_join.index.max().strftime('%Y-%m-%d')})")
+        tunnel_df = pd.DataFrame({
+            "Rendement observé (%)": tunnel_join["r_qqq"] * 100.0,
+            "Seuil -VaR 95% (%)": -tunnel_join["var_95"] * 100.0,
+            "Seuil -VaR 99% (%)": -tunnel_join["var_99"] * 100.0,
+        }, index=tunnel_join.index)
+        st.line_chart(tunnel_df.tail(252))
+
     if not is_custom_active:
         d04_fig = os.path.join("reports", "figures", "D04_risk_analysis.png")
         if os.path.exists(d04_fig):
-            st.image(d04_fig, caption="D04 — Diagnostics ARCH / GARCH, Tunnel de VaR & Distribution Student-t", use_container_width=True)
+            with st.expander("Archive livrable D04 (figure statique générée sur le snapshot gelé au 2026-10-30)"):
+                st.image(d04_fig, caption="D04 — Diagnostics ARCH / GARCH & Tunnel de VaR (Snapshot gelé)", use_container_width=True)
 
 
 # ═══════════════════════════════════════════════════════════════════════════════
