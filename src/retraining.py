@@ -37,6 +37,11 @@ RETRAIN_PERIOD_OPTIONS = {
     "Mensuelle — Recommandée (21 séances)": 21,
     "Trimestrielle (63 séances)": 63,
 }
+RETRAIN_STRATEGY_OPTIONS = {
+    "Hybride — Couche finale + Complet trimestriel (Recommandé)": "hybrid",
+    "Rapide — Couche finale seule (Backbone gelé / Warm-Start)": "head_only",
+    "Complet — Toutes les couches à neuf (Full Retrain)": "full",
+}
 
 REGISTRY_PATH = os.path.join("data", "processed", "model_registry.json")
 
@@ -115,30 +120,71 @@ def record_retraining_event(
     return reg
 
 
-def _fit_and_predict_torch_block(
+def _build_torch_net(n_feat: int, model_name: str):
+    """Construit le modele PyTorch (LSTM ou GRU) avec architecture standard."""
+    return (
+        LSTMClassifier(n_feat, hidden_dim=32, num_layers=2, dropout=0.25)
+        if "LSTM" in model_name
+        else GRUClassifier(n_feat, hidden_dim=32, num_layers=2, dropout=0.25)
+    )
+
+
+def _predict_torch_sequences(net, X_hist: np.ndarray, X_block: np.ndarray, is_regression: bool, window: int = 10) -> np.ndarray:
+    """Genere les predictions PyTorch sur X_block en utilisant les window-1 derniers pas de X_hist."""
+    import torch
+    X_cat = np.vstack([X_hist[-(window - 1):], X_block])
+    y_dummy = np.zeros(len(X_cat), dtype=np.float32)
+    X_blk_seq, _ = create_sequences(X_cat, y_dummy, window=window)
+    net.eval()
+    with torch.no_grad():
+        raw = net(torch.tensor(X_blk_seq, dtype=torch.float32))
+        return raw.numpy() if is_regression else torch.sigmoid(raw).numpy()
+
+
+def _train_torch_model(
     X_hist: np.ndarray,
     y_hist: np.ndarray,
-    X_block: np.ndarray,
     model_name: str,
     is_regression: bool,
     window: int = 10,
-) -> np.ndarray:
-    """Entraine rapidement PyTorch GRU/LSTM sur l'historique passe et predit le bloc suivant."""
+    init_state: dict = None,
+    head_only: bool = False,
+):
+    """
+    Entraine (complet ou tete seule avec backbone gele en warm-start) un reseau
+    PyTorch GRU/LSTM et retourne le modele entraine (avec best_state restaure).
+    """
     import torch
     import torch.nn as nn
     from torch.utils.data import TensorDataset, DataLoader
 
     set_seed(SEED)
     n_feat = X_hist.shape[1]
-    net = (
-        LSTMClassifier(n_feat, hidden_dim=32, num_layers=2, dropout=0.25)
-        if "LSTM" in model_name
-        else GRUClassifier(n_feat, hidden_dim=32, num_layers=2, dropout=0.25)
-    )
+    net = _build_torch_net(n_feat, model_name)
+    if init_state is not None:
+        net.load_state_dict({k: v.clone() for k, v in init_state.items()})
+
+    if head_only:
+        backbone = net.lstm if hasattr(net, "lstm") else net.gru
+        for p in backbone.parameters():
+            p.requires_grad = False
+        for p in net.head.parameters():
+            p.requires_grad = True
+        # En mode rapide, on ajuste la tete sur les 252 dernieres seances recentes (~1 an)
+        if len(X_hist) > 252 + window:
+            X_hist = X_hist[-(252 + window):]
+            y_hist = y_hist[-(252 + window):]
+        trainable_params = [p for p in net.head.parameters() if p.requires_grad]
+        max_epochs = 8
+        lr = 2e-4 if is_regression else 3e-4
+    else:
+        trainable_params = list(net.parameters())
+        max_epochs = 18
+        lr = 5e-4 if is_regression else 1e-3
 
     X_seq, y_seq = create_sequences(X_hist, y_hist, window=window)
     if len(X_seq) < 20:
-        return np.zeros(len(X_block)) if is_regression else np.full(len(X_block), 0.5)
+        return net
 
     split_v = max(10, int(len(X_seq) * 0.85))
     X_tr, y_tr = torch.tensor(X_seq[:split_v], dtype=torch.float32), torch.tensor(y_seq[:split_v], dtype=torch.float32)
@@ -146,11 +192,14 @@ def _fit_and_predict_torch_block(
 
     loader = DataLoader(TensorDataset(X_tr, y_tr), batch_size=32, shuffle=False)
     criterion = nn.HuberLoss(delta=0.02) if is_regression else nn.BCEWithLogitsLoss()
-    optimizer = torch.optim.Adam(net.parameters(), lr=5e-4 if is_regression else 1e-3, weight_decay=1e-3)
+    optimizer = torch.optim.Adam(trainable_params, lr=lr, weight_decay=1e-3)
 
     best_loss, best_state, patience = float("inf"), None, 0
-    for _ in range(18):
+    for _ in range(max_epochs):
         net.train()
+        if head_only:
+            # Garder les couches recurrentes gelees en mode eval (pas de dropout aleatoire)
+            (net.lstm if hasattr(net, "lstm") else net.gru).eval()
         for xb, yb in loader:
             optimizer.zero_grad()
             loss = criterion(net(xb), yb)
@@ -170,15 +219,23 @@ def _fit_and_predict_torch_block(
 
     if best_state is not None:
         net.load_state_dict(best_state)
+    return net
 
-    X_cat = np.vstack([X_hist[-(window - 1):], X_block])
-    y_dummy = np.zeros(len(X_cat), dtype=np.float32)
-    X_blk_seq, _ = create_sequences(X_cat, y_dummy, window=window)
 
-    net.eval()
-    with torch.no_grad():
-        raw = net(torch.tensor(X_blk_seq, dtype=torch.float32))
-        return raw.numpy() if is_regression else torch.sigmoid(raw).numpy()
+def _fit_and_predict_torch_block(
+    X_hist: np.ndarray,
+    y_hist: np.ndarray,
+    X_block: np.ndarray,
+    model_name: str,
+    is_regression: bool,
+    window: int = 10,
+) -> np.ndarray:
+    """Entraine rapidement PyTorch GRU/LSTM sur l'historique passe et predit le bloc suivant."""
+    X_seq, _ = create_sequences(X_hist, y_hist, window=window)
+    if len(X_seq) < 20:
+        return np.zeros(len(X_block)) if is_regression else np.full(len(X_block), 0.5)
+    net = _train_torch_model(X_hist, y_hist, model_name, is_regression=is_regression, window=window)
+    return _predict_torch_sequences(net, X_hist, X_block, is_regression=is_regression, window=window)
 
 
 def _fit_and_predict_block(
@@ -250,6 +307,7 @@ def run_walk_forward_retraining(
     period_days: int = DEFAULT_RETRAIN_PERIOD,
     window_mode: str = "expanding",
     sliding_window_size: int = 756,
+    retrain_strategy: str = "full",
     theta_buy: float = 0.49,
     min_expected_ret: float = 0.0002,
     use_risk_filter: bool = True,
@@ -261,7 +319,10 @@ def run_walk_forward_retraining(
     Compare rigoureusement sur `eval_dates` (ex: Test Gele) :
       1. Modele Fige (entraine une seule fois avant eval_dates[0])
       2. Modele Re-entraine periodiquement tous les `period_days` (ex: 21 seances)
-         sur les nouvelles donnees disponibles (fenetre expansive ou glissante).
+         selon `retrain_strategy` :
+           - 'full'      : toutes les couches re-entrainees de zero a chaque cycle
+           - 'head_only' : backbone PyTorch gele (avec StandardScaler initial) + fine-tuning de la tete
+           - 'hybrid'    : tete fine-tunee a chaque cycle + re-entrainement complet tous les ~63 jours
     """
     t0 = time.time()
     eval_start = eval_dates[0]
@@ -272,13 +333,26 @@ def run_walk_forward_retraining(
     if len(pre_eval) < 60 or len(eval_df) < 5:
         raise ValueError("Historique insuffisant pour executer la simulation Walk-Forward.")
 
+    is_torch_model = ("GRU" in model_name or "LSTM" in model_name)
+
     # 1. Modele Fige (entraine une seule fois avant eval_start)
     X_pre = pre_eval[feature_cols]
     y_pre = pre_eval["target_direction"].values
     r_pre = pre_eval["target"].values
-    fixed_preds = _fit_and_predict_block(
-        X_pre, y_pre, r_pre, eval_df[feature_cols], model_name, is_regression=is_regression
-    )
+    if is_torch_model:
+        active_scaler = StandardScaler()
+        X_pre_sc = active_scaler.fit_transform(X_pre.values)
+        X_eval_sc = active_scaler.transform(eval_df[feature_cols].values)
+        target_pre = r_pre if is_regression else y_pre
+        init_net = _train_torch_model(X_pre_sc, target_pre, model_name, is_regression=is_regression)
+        fixed_preds = _predict_torch_sequences(init_net, X_pre_sc, X_eval_sc, is_regression=is_regression)
+        active_state = {k: v.clone() for k, v in init_net.state_dict().items()}
+    else:
+        active_scaler = None
+        active_state = None
+        fixed_preds = _fit_and_predict_block(
+            X_pre, y_pre, r_pre, eval_df[feature_cols], model_name, is_regression=is_regression
+        )
     sig_fix_blk, var_fix_blk = _estimate_block_garch(base_df["r_qqq"], len(pre_eval), len(eval_df))
 
     # 2. Modele Re-entraine Periodiquement (tous les `period_days` jours)
@@ -288,8 +362,9 @@ def run_walk_forward_retraining(
     cycles = []
 
     period_days = max(5, int(period_days))
+    full_every_cycles = max(2, round(63 / period_days))
     n_eval = len(eval_df)
-    for start_i in range(0, n_eval, period_days):
+    for cycle_idx, start_i in enumerate(range(0, n_eval, period_days)):
         end_i = min(start_i + period_days, n_eval)
         blk_dates = eval_df.index[start_i:end_i]
         cutoff_date = blk_dates[0]
@@ -300,14 +375,39 @@ def run_walk_forward_retraining(
         else:
             hist_train = hist_df
 
-        preds_blk = _fit_and_predict_block(
-            hist_train[feature_cols],
-            hist_train["target_direction"].values,
-            hist_train["target"].values,
-            eval_df.loc[blk_dates, feature_cols],
-            model_name,
-            is_regression=is_regression,
-        )
+        if is_torch_model and retrain_strategy in ("head_only", "hybrid"):
+            do_full = (retrain_strategy == "hybrid" and cycle_idx > 0 and cycle_idx % full_every_cycles == 0)
+            target_h = hist_train["target"].values if is_regression else hist_train["target_direction"].values
+            if do_full:
+                active_scaler = StandardScaler()
+                X_h_sc = active_scaler.fit_transform(hist_train[feature_cols].values)
+                X_b_sc = active_scaler.transform(eval_df.loc[blk_dates, feature_cols].values)
+                net = _train_torch_model(X_h_sc, target_h, model_name, is_regression=is_regression, head_only=False)
+                active_state = {k: v.clone() for k, v in net.state_dict().items()}
+                preds_blk = _predict_torch_sequences(net, X_h_sc, X_b_sc, is_regression=is_regression)
+                update_label = "Complet (toutes couches)"
+            else:
+                # Reutilise active_scaler pour preserver l'echelle des poids geles du backbone
+                X_h_sc = active_scaler.transform(hist_train[feature_cols].values)
+                X_b_sc = active_scaler.transform(eval_df.loc[blk_dates, feature_cols].values)
+                net = _train_torch_model(
+                    X_h_sc, target_h, model_name, is_regression=is_regression,
+                    init_state=active_state, head_only=True
+                )
+                active_state = {k: v.clone() for k, v in net.state_dict().items()}
+                preds_blk = _predict_torch_sequences(net, X_h_sc, X_b_sc, is_regression=is_regression)
+                update_label = "Rapide (tête seule, backbone gelé)"
+        else:
+            preds_blk = _fit_and_predict_block(
+                hist_train[feature_cols],
+                hist_train["target_direction"].values,
+                hist_train["target"].values,
+                eval_df.loc[blk_dates, feature_cols],
+                model_name,
+                is_regression=is_regression,
+            )
+            update_label = "Complet (toutes couches)" if is_torch_model else "Complet (tabulaire)"
+
         sig_blk, var_blk = _estimate_block_garch(
             base_df.loc[base_df.index <= blk_dates[-1], "r_qqq"],
             len(hist_df),
@@ -329,6 +429,7 @@ def run_walk_forward_retraining(
             "Cycle": len(cycles) + 1,
             "Debut_Bloc": blk_dates[0].strftime("%Y-%m-%d"),
             "Fin_Bloc": blk_dates[-1].strftime("%Y-%m-%d"),
+            "Type_Maj": update_label,
             "Seances_Train": len(hist_train),
             "Seances_Test_Bloc": len(blk_dates),
             metric_lbl: round(blk_metric, 3),

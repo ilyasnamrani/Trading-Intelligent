@@ -54,6 +54,7 @@ for _attempt in range(2):
         from custom_data import load_uploaded_dataframe, detect_ohlcv_columns, run_custom_pipeline
         from retraining import (
             RETRAIN_PERIOD_OPTIONS,
+            RETRAIN_STRATEGY_OPTIONS,
             DEFAULT_RETRAIN_PERIOD,
             check_retraining_needed,
             record_retraining_event,
@@ -675,6 +676,13 @@ if page == "02 — Model Laboratory":
             reg_champions if wf_is_reg else cls_champions,
             key="wf_model_sel",
         )
+        wf_strat_lbl = st.selectbox(
+            "Stratégie des couches (Deep Learning PyTorch)",
+            list(RETRAIN_STRATEGY_OPTIONS.keys()),
+            index=0,
+            help="Hybride : gèle les couches GRU/LSTM et ré-entraîne uniquement la tête finale chaque cycle, puis relance un ré-entraînement complet tous les ~63 jours.",
+        )
+        wf_strat_mode = RETRAIN_STRATEGY_OPTIONS[wf_strat_lbl]
 
         if st.button("Lancer la simulation Walk-Forward (Modèle Figé vs Ré-entraîné)", type="primary"):
             try:
@@ -695,6 +703,7 @@ if page == "02 — Model Laboratory":
                         is_regression=wf_is_reg,
                         period_days=wf_period,
                         window_mode=wf_win_mode,
+                        retrain_strategy=wf_strat_mode,
                     )
                     st.session_state["wf_result"] = wf_res
                     record_retraining_event(
@@ -1033,6 +1042,7 @@ elif page == "06 — Paper Trading":
                     model_name=pt_model,
                     is_regression=is_reg_pt,
                     period_days=DEFAULT_RETRAIN_PERIOD,
+                    retrain_strategy="hybrid",
                 )
                 record_retraining_event(
                     latest_data_date=feat_df.index.max().strftime("%Y-%m-%d"),
