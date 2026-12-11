@@ -54,6 +54,6 @@ streamlit run app.py
 
 ## 3. Les 3 Modes Utilisateurs ([`src/ui_modes.py`](src/ui_modes.py))
 
-* ** Mode Débutant :** Interface sans jargon financier (profils *Prudent / Équilibré / Dynamique*, météo du marché, montants concrets en `$`, tableau simplifié et glossaire).
-* ** Mode Intermédiaire :** Accès aux 6 espaces avec encadrés pédagogiques expliquant les métriques (`Hit Ratio`, `RMSE`, `GARCH`, `VaR`, `ES`, `Sharpe`, `Max Drawdown`).
-* ** Mode Expert :** Dépôt de données personnalisées (`CSV/Excel`), mapping de colonnes, variables explicatives additionnelles et contrôle complet des paramètres.
+* **Mode Débutant :** Interface sans jargon financier (profils *Prudent / Équilibré / Dynamique*, météo du marché, montants concrets en `$`, tableau simplifié et glossaire).
+* **Mode Intermédiaire :** Accès aux 6 espaces avec encadrés pédagogiques expliquant les métriques (`Hit Ratio`, `RMSE`, `GARCH`, `VaR`, `ES`, `Sharpe`, `Max Drawdown`).
+* **Mode Expert :** Dépôt de données personnalisées (`CSV/Excel`), mapping de colonnes, variables explicatives additionnelles et contrôle complet des paramètres.
